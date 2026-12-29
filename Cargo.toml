@@ -1,0 +1,47 @@
+[package]
+name = "vals-rss-reader"
+version = "1.0.0"
+edition = "2024"
+description = "Val's RSS Reader — Fast native GPU-accelerated RSS & Atom desktop reader built with Rust and GPUI"
+authors = ["Valnahrok"]
+
+[[bin]]
+name = "vRSS"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+rusqlite = { version = "0.34", features = ["bundled", "backup"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "deflate", "brotli"] }
+feed-rs = "2.3"
+quick-xml = "0.37"
+scraper = "0.22"
+ego-tree = "0.10"
+chrono = { version = "0.4", features = ["clock"] }
+chrono-tz = "0.10"
+regex = "1"
+url = "2"
+rfd = "0.15"
+open = "5"
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico"] }
+image-webp = "0.2.5"
+anyhow = "1"
+parking_lot = "0.12"
+futures = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_Com"] }
+windows-registry = "0.6"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
