@@ -3,9 +3,10 @@ use std::ops::Range;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, FontStyle, FontWeight, HighlightStyle, InteractiveText, IntoElement,
-    ObjectFit, SharedString, StyledText, UnderlineStyle, div, img, px, rgba, svg,
+    ObjectFit, SharedString, StyledText, UnderlineStyle, div, img, px, svg,
 };
 
+use crate::services::fetcher::open_external_url;
 use crate::services::html_parser::{
     ArticleBlock, InlineSpan, extract_youtube_video_id, is_youtube_url,
 };
@@ -13,10 +14,17 @@ use crate::services::i18n::tr;
 use crate::services::image_cache::ImageState;
 use crate::ui::app::ValsRssApp;
 use crate::ui::scrollbar::VerticalScrollbar;
-use crate::ui::theme::{Theme, TooltipPlacement, hex, hexa};
+use crate::ui::theme::{Theme, hex, hexa};
+use crate::ui::tooltip::TooltipPlacement;
+
+const YOUTUBE_PLAY_RED: u32 = 0xff_0000;
 
 impl ValsRssApp {
-    pub fn render_article_viewer(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_article_viewer(
+        &self,
+        theme: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let lang = self.settings.language;
 
         let Some(article) = self.selected_article.as_ref() else {
@@ -85,7 +93,7 @@ impl ValsRssApp {
                     .px(px(20.0))
                     .border_b_1()
                     .border_color(theme.border_glass)
-                    .bg(hexa(0x000000, 0.06))
+                    .bg(theme.header_tint)
                     .flex()
                     .items_center()
                     .justify_between()
@@ -101,7 +109,7 @@ impl ValsRssApp {
                             .text_color(theme.text_muted)
                             .child(
                                 div()
-                                    .text_color(theme.accent_cyan)
+                                    .text_color(theme.accent)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .truncate()
                                     .child(article.feed_title.clone()),
@@ -132,7 +140,8 @@ impl ValsRssApp {
                                     .items_center()
                                     .justify_center()
                                     .hover(|h| {
-                                        h.bg(theme.danger).border_color(hex(0xff6b6b))
+                                        h.bg(theme.danger)
+                                            .border_color(theme.danger_hover_border)
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.delete_article(art_id, cx);
@@ -146,7 +155,7 @@ impl ValsRssApp {
                                                 s.text_color(gpui::white())
                                             }),
                                     )
-                                    .child(self.tooltip_probe(
+                                    .child(Self::tooltip_probe(
                                         "viewer-btn-delete",
                                         tr(lang, "tooltip_delete"),
                                         TooltipPlacement::BottomRight,
@@ -191,7 +200,7 @@ impl ValsRssApp {
                                                 s.text_color(theme.star_gold)
                                             }),
                                     )
-                                    .child(self.tooltip_probe(
+                                    .child(Self::tooltip_probe(
                                         "viewer-btn-star",
                                         if art_is_starred {
                                             tr(lang, "tooltip_star_remove")
@@ -229,7 +238,7 @@ impl ValsRssApp {
                                             .size(px(15.0))
                                             .text_color(theme.text_muted),
                                     )
-                                    .child(self.tooltip_probe(
+                                    .child(Self::tooltip_probe(
                                         "viewer-btn-read",
                                         if art_is_read {
                                             tr(lang, "tooltip_unread_mark")
@@ -254,16 +263,16 @@ impl ValsRssApp {
                                     .items_center()
                                     .justify_center()
                                     .hover(|h| h.bg(theme.bg_card_hover))
-                                    .on_click(cx.listener(move |this, _, _, _| {
-                                        this.open_in_browser(&art_link);
-                                    }))
+                                    .on_click(move |_, _, _| {
+                                        open_external_url(&art_link);
+                                    })
                                     .child(
                                         svg()
                                             .path("icons/globe.svg")
                                             .size(px(15.0))
                                             .text_color(theme.text_muted),
                                     )
-                                    .child(self.tooltip_probe(
+                                    .child(Self::tooltip_probe(
                                         "viewer-btn-browser",
                                         tr(lang, "tooltip_browser"),
                                         TooltipPlacement::BottomRight,
@@ -344,7 +353,7 @@ impl ValsRssApp {
                                         .h(px(315.0))
                                         .rounded(px(12.0))
                                         .overflow_hidden()
-                                        .bg(hex(0x000000))
+                                        .bg(gpui::black())
                                         .border_1()
                                         .border_color(theme.border_glass)
                                         .cursor_pointer()
@@ -352,9 +361,9 @@ impl ValsRssApp {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .on_click(cx.listener(move |this, _, _, _| {
-                                            this.open_in_browser(&art_link_yt);
-                                        }))
+                                        .on_click(move |_, _, _| {
+                                            open_external_url(&art_link_yt);
+                                        })
                                         .when_some(yt_thumb_path, |card, path| {
                                             card.child(
                                                 img(path)
@@ -366,7 +375,7 @@ impl ValsRssApp {
                                             div()
                                                 .absolute()
                                                 .inset_0()
-                                                .bg(rgba(0x00000045))
+                                                .bg(hexa(0, 0.27))
                                                 .flex()
                                                 .flex_col()
                                                 .items_center()
@@ -376,9 +385,9 @@ impl ValsRssApp {
                                                     div()
                                                         .size(px(62.0))
                                                         .rounded_full()
-                                                        .bg(rgba(0x000000b8))
+                                                        .bg(hexa(0, 0.72))
                                                         .group_hover("yt-card", |s| {
-                                                            s.bg(hex(0xff0000))
+                                                            s.bg(hex(YOUTUBE_PLAY_RED))
                                                         })
                                                         .flex()
                                                         .items_center()
@@ -396,7 +405,7 @@ impl ValsRssApp {
                                                         .px(px(12.0))
                                                         .py(px(4.0))
                                                         .rounded(px(14.0))
-                                                        .bg(rgba(0x00000099))
+                                                        .bg(hexa(0, 0.60))
                                                         .text_size(px(12.5))
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(gpui::white())
@@ -417,7 +426,7 @@ impl ValsRssApp {
                                                 .iter()
                                                 .enumerate()
                                                 .filter_map(|(i, block)| {
-                                                    self.render_article_block(i, block, theme, cx)
+                                                    self.render_article_block(i, block, theme)
                                                 }),
                                         ),
                                 )
@@ -437,8 +446,7 @@ impl ValsRssApp {
         &self,
         idx: usize,
         block: &ArticleBlock,
-        theme: Theme,
-        cx: &mut Context<Self>,
+        theme: &'static Theme,
     ) -> Option<AnyElement> {
         let el = match block {
             ArticleBlock::Heading { level, text } => {
@@ -457,16 +465,14 @@ impl ValsRssApp {
                     .child(text.clone())
                     .into_any_element()
             }
-            ArticleBlock::Paragraph(spans) => {
-                self.render_inline_spans(idx, spans, theme, cx)
-            }
+            ArticleBlock::Paragraph(spans) => render_inline_spans(idx, spans, theme),
             ArticleBlock::Blockquote(text) => div()
                 .my(px(4.0))
                 .pl(px(16.0))
                 .pr(px(14.0))
                 .py(px(10.0))
                 .border_l_4()
-                .border_color(theme.accent_cyan)
+                .border_color(theme.accent)
                 .bg(theme.quote_bg)
                 .rounded_r(px(6.0))
                 .text_size(px(15.0))
@@ -507,7 +513,7 @@ impl ValsRssApp {
                             div()
                                 .text_size(px(15.0))
                                 .line_height(px(25.0))
-                                .text_color(theme.accent_cyan)
+                                .text_color(theme.accent)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .flex_shrink_0()
                                 .child(bullet),
@@ -516,12 +522,7 @@ impl ValsRssApp {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(self.render_inline_spans(
-                                    idx * 1000 + li_idx,
-                                    spans,
-                                    theme,
-                                    cx,
-                                )),
+                                .child(render_inline_spans(idx * 1000 + li_idx, spans, theme)),
                         )
                 }))
                 .into_any_element(),
@@ -619,134 +620,122 @@ impl ValsRssApp {
         };
         Some(el)
     }
+}
 
-    fn render_inline_spans(
-        &self,
-        block_idx: usize,
-        spans: &[InlineSpan],
-        theme: Theme,
-        _cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let mut full_text = String::new();
-        let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
-        let mut link_ranges: Vec<Range<usize>> = Vec::new();
-        let mut link_urls: Vec<String> = Vec::new();
+fn render_inline_spans(block_idx: usize, spans: &[InlineSpan], theme: &'static Theme) -> AnyElement {
+    let mut full_text = String::new();
+    let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+    let mut link_ranges: Vec<Range<usize>> = Vec::new();
+    let mut link_urls: Vec<String> = Vec::new();
 
-        for span in spans {
-            let text = match span {
-                InlineSpan::Text(t)
-                | InlineSpan::Bold(t)
-                | InlineSpan::Italic(t)
-                | InlineSpan::Code(t)
-                | InlineSpan::Link { text: t, .. } => t.as_str(),
-            };
-            if text.is_empty() {
-                continue;
-            }
+    for span in spans {
+        let text = match span {
+            InlineSpan::Text(t)
+            | InlineSpan::Bold(t)
+            | InlineSpan::Italic(t)
+            | InlineSpan::Code(t)
+            | InlineSpan::Link { text: t, .. } => t.as_str(),
+        };
+        if text.is_empty() {
+            continue;
+        }
 
-            // Insert a single space between adjacent spans when appropriate (avoid space before punctuation)
-            if !full_text.is_empty() {
-                let prev_ch = full_text.chars().last().unwrap_or(' ');
-                let next_ch = text.chars().next().unwrap_or(' ');
-                let needs_space = !prev_ch.is_whitespace()
-                    && !matches!(prev_ch, '(' | '[' | '{' | '„' | '«' | '»' | '/' | '-')
-                    && !next_ch.is_whitespace()
-                    && !matches!(
-                        next_ch,
-                        '.' | ',' | '!' | '?' | ':' | ';' | ')' | ']' | '}' | '“' | '»'
-                    );
-                if needs_space {
-                    full_text.push(' ');
-                }
-            }
-
-            let start = full_text.len();
-            full_text.push_str(text);
-            let end = full_text.len();
-
-            match span {
-                InlineSpan::Text(_) => {}
-                InlineSpan::Bold(_) => {
-                    highlights.push((
-                        start..end,
-                        HighlightStyle {
-                            color: Some(theme.reader_bold),
-                            font_weight: Some(FontWeight::BOLD),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                InlineSpan::Italic(_) => {
-                    highlights.push((
-                        start..end,
-                        HighlightStyle {
-                            font_style: Some(FontStyle::Italic),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                InlineSpan::Code(_) => {
-                    highlights.push((
-                        start..end,
-                        HighlightStyle {
-                            color: Some(theme.accent_cyan),
-                            background_color: Some(theme.code_bg),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                InlineSpan::Link { href, .. } => {
-                    highlights.push((
-                        start..end,
-                        HighlightStyle {
-                            color: Some(theme.accent_cyan),
-                            underline: Some(UnderlineStyle {
-                                thickness: px(1.0),
-                                color: Some(theme.accent_cyan.opacity(0.55)),
-                                wavy: false,
-                            }),
-                            ..Default::default()
-                        },
-                    ));
-                    link_ranges.push(start..end);
-                    link_urls.push(href.clone());
-                }
+        // Insert a single space between adjacent spans when appropriate (avoid space before punctuation)
+        if !full_text.is_empty() {
+            let prev_ch = full_text.chars().last().unwrap_or(' ');
+            let next_ch = text.chars().next().unwrap_or(' ');
+            let needs_space = !prev_ch.is_whitespace()
+                && !matches!(prev_ch, '(' | '[' | '{' | '„' | '«' | '»' | '/' | '-')
+                && !next_ch.is_whitespace()
+                && !matches!(
+                    next_ch,
+                    '.' | ',' | '!' | '?' | ':' | ';' | ')' | ']' | '}' | '“' | '»'
+                );
+            if needs_space {
+                full_text.push(' ');
             }
         }
 
-        let styled = if highlights.is_empty() {
-            StyledText::new(full_text)
-        } else {
-            StyledText::new(full_text).with_highlights(highlights)
-        };
+        let start = full_text.len();
+        full_text.push_str(text);
+        let end = full_text.len();
 
-        let content: AnyElement = if link_ranges.is_empty() {
-            styled.into_any_element()
-        } else {
-            InteractiveText::new(
-                SharedString::from(format!("art-rich-{block_idx}")),
-                styled,
-            )
+        match span {
+            InlineSpan::Text(_) => {}
+            InlineSpan::Bold(_) => {
+                highlights.push((
+                    start..end,
+                    HighlightStyle {
+                        color: Some(theme.reader_bold),
+                        font_weight: Some(FontWeight::BOLD),
+                        ..Default::default()
+                    },
+                ));
+            }
+            InlineSpan::Italic(_) => {
+                highlights.push((
+                    start..end,
+                    HighlightStyle {
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                ));
+            }
+            InlineSpan::Code(_) => {
+                highlights.push((
+                    start..end,
+                    HighlightStyle {
+                        color: Some(theme.accent),
+                        background_color: Some(theme.code_bg),
+                        ..Default::default()
+                    },
+                ));
+            }
+            InlineSpan::Link { href, .. } => {
+                highlights.push((
+                    start..end,
+                    HighlightStyle {
+                        color: Some(theme.accent),
+                        underline: Some(UnderlineStyle {
+                            thickness: px(1.0),
+                            color: Some(theme.accent.opacity(0.55)),
+                            wavy: false,
+                        }),
+                        ..Default::default()
+                    },
+                ));
+                link_ranges.push(start..end);
+                link_urls.push(href.clone());
+            }
+        }
+    }
+
+    let styled = if highlights.is_empty() {
+        StyledText::new(full_text)
+    } else {
+        StyledText::new(full_text).with_highlights(highlights)
+    };
+
+    let content: AnyElement = if link_ranges.is_empty() {
+        styled.into_any_element()
+    } else {
+        InteractiveText::new(SharedString::from(format!("art-rich-{block_idx}")), styled)
             .on_click(link_ranges, move |range_idx, _window, _cx| {
                 if let Some(url) = link_urls.get(range_idx) {
-                    let trimmed = url.trim();
-                    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-                        let _ = open::that(trimmed);
-                    }
+                    open_external_url(url);
                 }
             })
             .into_any_element()
-        };
+    };
 
-        div()
-            .w_full()
-            .min_w_0()
-            .text_size(px(15.5))
-            .line_height(px(26.0))
-            .text_color(theme.reader_text)
-            .child(content)
-            .into_any_element()
-    }
+    div()
+        .w_full()
+        .min_w_0()
+        .text_size(px(15.5))
+        .line_height(px(26.0))
+        .text_color(theme.reader_text)
+        .child(content)
+        .into_any_element()
 }
 
 const MIN_READER_IMAGE_WIDTH: u32 = 480;
@@ -757,7 +746,7 @@ const MIN_READER_IMAGE_PIXELS: u64 = 120_000;
 /// from the Reader view so only crisp, high-quality images appear in articles.
 /// Small thumbnails continue to display cleanly in the 58x58 Article List slot.
 fn is_reader_image_high_quality(nat_w: u32, nat_h: u32) -> bool {
-    let pixels = (nat_w as u64).saturating_mul(nat_h as u64);
+    let pixels = u64::from(nat_w).saturating_mul(u64::from(nat_h));
     nat_w >= MIN_READER_IMAGE_WIDTH
         && nat_h >= MIN_READER_IMAGE_HEIGHT
         && pixels >= MIN_READER_IMAGE_PIXELS
@@ -767,11 +756,11 @@ fn is_reader_image_high_quality(nat_w: u32, nat_h: u32) -> bool {
 /// Never upscales beyond 1:1 native pixels (avoiding blurry zoomed thumbnails) and cleanly
 /// downscales oversized images while preserving exact aspect ratio.
 fn compute_article_image_size(nat_w: u32, nat_h: u32) -> (f32, f32) {
-    let mut w = nat_w.max(1) as f32;
-    let mut h = nat_h.max(1) as f32;
-
     const MAX_W: f32 = 720.0;
     const MAX_H: f32 = 480.0;
+
+    let mut w = nat_w.max(1) as f32;
+    let mut h = nat_h.max(1) as f32;
 
     if w > MAX_W {
         let scale = MAX_W / w;

@@ -37,12 +37,11 @@ async fn read_response_capped(mut resp: Response, max_bytes: usize) -> Result<Ve
     if let Some(len) = resp.content_length()
         && len as usize > max_bytes
     {
-        anyhow::bail!("Antwort überschreitet Größenlimit ({} Bytes).", len);
+        anyhow::bail!("Antwort überschreitet Größenlimit ({len} Bytes).");
     }
     let cap = resp
         .content_length()
-        .map(|l| (l as usize).min(max_bytes))
-        .unwrap_or(32 * 1024);
+        .map_or(32 * 1024, |l| (l as usize).min(max_bytes));
     let mut buf = Vec::with_capacity(cap);
     while let Some(chunk) = resp.chunk().await? {
         if buf.len().saturating_add(chunk.len()) > max_bytes {
@@ -51,6 +50,37 @@ async fn read_response_capped(mut resp: Response, max_bytes: usize) -> Result<Ve
         buf.extend_from_slice(&chunk);
     }
     Ok(buf)
+}
+
+/// Returns `true` only if `raw` parses as a valid `http://` or `https://` URL with a host.
+pub fn is_safe_http_url(raw: &str) -> bool {
+    Url::parse(raw.trim()).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
+/// Validates and normalizes a user-entered feed URL, allowing only `http://` and `https://`.
+pub fn normalize_http_url(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("URL darf nicht leer sein.");
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = Url::parse(&candidate).map_err(|_| anyhow::anyhow!("Ungültige URL."))?;
+    if !matches!(parsed.scheme(), "http" | "https") || !parsed.has_host() {
+        anyhow::bail!("Nur http:// und https:// URLs werden unterstützt.");
+    }
+    Ok(parsed.into())
+}
+
+/// Opens an external link in the system browser only if it is a valid `http://` or `https://` URL.
+pub fn open_external_url(url: &str) {
+    let trimmed = url.trim();
+    if is_safe_http_url(trimmed) {
+        let _ = open::that(trimmed);
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,13 +97,7 @@ pub async fn fetch_and_add_feed(
     folder_id: Option<i64>,
     custom_title: Option<String>,
 ) -> Result<AddFeedOutcome> {
-    let mut url = raw_url.trim().to_string();
-    if url.is_empty() {
-        anyhow::bail!("URL darf nicht leer sein.");
-    }
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        url = format!("https://{url}");
-    }
+    let url = normalize_http_url(raw_url)?;
 
     let response = client
         .get(&url)
@@ -93,12 +117,12 @@ pub async fn fetch_and_add_feed(
         .headers()
         .get(ETAG)
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+        .map(str::to_string);
     let modified = response
         .headers()
         .get(LAST_MODIFIED)
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+        .map(str::to_string);
 
     let bytes = read_response_capped(response, MAX_FEED_BYTES).await?;
     let db_for_write = db.clone();
@@ -117,8 +141,8 @@ pub async fn fetch_and_add_feed(
         let site_url = parsed
             .links
             .first()
-            .map(|l| l.href.clone())
-            .unwrap_or_else(|| url_for_write.clone());
+            .filter(|l| is_safe_http_url(&l.href))
+            .map_or_else(|| url_for_write.clone(), |l| l.href.clone());
 
         let Some(feed_id) =
             db_for_write.add_feed_if_new(&feed_title, &site_url, &url_for_write, folder_id)?
@@ -160,8 +184,9 @@ pub struct SyncOutcome {
     pub cleaned_articles: usize,
 }
 
-/// Concurrently refreshes all subscribed feeds (up to 16 in parallel) using ETag / If-Modified-Since
-/// caching, parsing XML off the SQLite lock, and committing all changes in a single fast transaction.
+/// Concurrently refreshes all subscribed feeds (up to 16 in parallel) using `ETag` /
+/// `If-Modified-Since` caching, parsing XML off the SQLite lock, and committing all changes
+/// in a single fast transaction.
 pub async fn refresh_all_feeds(
     client: Arc<Client>,
     db: Database,
@@ -214,6 +239,10 @@ pub async fn refresh_all_feeds(
 }
 
 async fn fetch_single_feed(client: &Client, feed: &FeedSyncMeta) -> Result<Option<FeedSyncResult>> {
+    if !is_safe_http_url(&feed.feed_url) {
+        return Ok(None);
+    }
+
     let mut req = client.get(&feed.feed_url).header(
         ACCEPT,
         "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
@@ -242,12 +271,12 @@ async fn fetch_single_feed(client: &Client, feed: &FeedSyncMeta) -> Result<Optio
         .headers()
         .get(ETAG)
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+        .map(str::to_string);
     let new_modified = resp
         .headers()
         .get(LAST_MODIFIED)
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+        .map(str::to_string);
     let headers_changed = new_etag != feed.etag || new_modified != feed.modified;
 
     let bytes = read_response_capped(resp, MAX_FEED_BYTES).await?;
@@ -276,8 +305,8 @@ fn extract_articles_from_feed(feed_id: i64, parsed: &feed_rs::model::Feed) -> Ve
         let link = entry
             .links
             .first()
-            .map(|l| l.href.clone())
-            .unwrap_or_default();
+            .filter(|l| is_safe_http_url(&l.href))
+            .map_or_default(|l| l.href.clone());
 
         let guid = if !entry.id.trim().is_empty() {
             entry.id.clone()
@@ -313,30 +342,33 @@ fn extract_articles_from_feed(feed_id: i64, parsed: &feed_rs::model::Feed) -> Ve
         let author = entry
             .authors
             .first()
-            .map(|a| a.name.clone())
-            .unwrap_or_default();
+            .map_or_default(|a| a.name.clone());
 
         let pub_date = entry
             .published
             .or(entry.updated)
-            .map(|dt| dt.timestamp())
-            .unwrap_or(now_ts);
+            .map_or(now_ts, |dt| dt.timestamp());
 
         // Extract thumbnail image URL: media:thumbnail -> media:content -> image enclosure -> HTML <img>
         let mut image_url: Option<String> = None;
         for media in &entry.media {
-            if let Some(thumb) = media.thumbnails.first() {
+            if let Some(thumb) = media
+                .thumbnails
+                .first()
+                .filter(|t| is_safe_http_url(&t.image.uri))
+            {
                 image_url = Some(thumb.image.uri.clone());
                 break;
             }
             for mc in &media.content {
                 if let Some(url) = &mc.url {
-                    let is_img = mc
-                        .content_type
-                        .as_ref()
-                        .map(|ct| ct.ty().as_str() == "image")
-                        .unwrap_or(false)
-                        || url_looks_like_image(url.as_str());
+                    let url_str = url.as_str();
+                    let is_img = is_safe_http_url(url_str)
+                        && (mc
+                            .content_type
+                            .as_ref()
+                            .is_some_and(|ct| ct.ty().as_str() == "image")
+                            || url_looks_like_image(url_str));
                     if is_img {
                         image_url = Some(url.to_string());
                         break;
@@ -349,12 +381,12 @@ fn extract_articles_from_feed(feed_id: i64, parsed: &feed_rs::model::Feed) -> Ve
         }
         if image_url.is_none() {
             for link_item in &entry.links {
-                let is_enclosure_img = link_item
-                    .media_type
-                    .as_deref()
-                    .map(|m| m.starts_with("image/"))
-                    .unwrap_or(false)
-                    || url_looks_like_image(&link_item.href);
+                let is_enclosure_img = is_safe_http_url(&link_item.href)
+                    && (link_item
+                        .media_type
+                        .as_deref()
+                        .is_some_and(|m| m.starts_with("image/"))
+                        || url_looks_like_image(&link_item.href));
                 if is_enclosure_img {
                     image_url = Some(link_item.href.clone());
                     break;
@@ -382,13 +414,17 @@ fn extract_articles_from_feed(feed_id: i64, parsed: &feed_rs::model::Feed) -> Ve
 }
 
 fn url_looks_like_image(u: &str) -> bool {
-    let path = u.split('?').next().unwrap_or(u);
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".jpg")
-        || lower.ends_with(".jpeg")
-        || lower.ends_with(".png")
-        || lower.ends_with(".gif")
-        || lower.ends_with(".webp")
+    let path = u.split(['?', '#']).next().unwrap_or(u);
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("jpg")
+                || ext.eq_ignore_ascii_case("jpeg")
+                || ext.eq_ignore_ascii_case("png")
+                || ext.eq_ignore_ascii_case("gif")
+                || ext.eq_ignore_ascii_case("webp")
+        })
 }
 
 /// Downloads a feed's 32x32 favicon PNG to `favicons_dir/{feed_id}.png` using fast header validation.
@@ -401,11 +437,11 @@ pub async fn download_single_favicon(
 ) -> Result<bool> {
     let domain = Url::parse(site_url)
         .ok()
-        .and_then(|u| u.host_str().map(|s| s.to_string()))
+        .and_then(|u| u.host_str().map(str::to_string))
         .or_else(|| {
             Url::parse(feed_url)
                 .ok()
-                .and_then(|u| u.host_str().map(|s| s.to_string()))
+                .and_then(|u| u.host_str().map(str::to_string))
         });
 
     let Some(domain) = domain else {
@@ -458,7 +494,7 @@ pub async fn download_missing_favicons(client: Arc<Client>, db: Database) -> usi
     let missing = tokio::task::spawn_blocking(move || db.get_feeds_missing_favicons())
         .await
         .ok()
-        .and_then(|r| r.ok())
+        .and_then(Result::ok)
         .unwrap_or_default();
 
     if missing.is_empty() {
@@ -480,4 +516,30 @@ pub async fn download_missing_favicons(client: Arc<Client>, db: Database) -> usi
         .await;
 
     downloaded.into_iter().filter(|&ok| ok).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_url_validation_and_image_detection() {
+        assert_eq!(
+            normalize_http_url("example.com/rss.xml").unwrap(),
+            "https://example.com/rss.xml"
+        );
+        assert!(normalize_http_url("https://news.ycombinator.com/rss").is_ok());
+        assert!(normalize_http_url("http://example.com/feed").is_ok());
+        assert!(normalize_http_url("file:///C:/Windows/win.ini").is_err());
+        assert!(normalize_http_url("javascript:alert(1)").is_err());
+        assert!(normalize_http_url("   ").is_err());
+
+        assert!(is_safe_http_url("https://example.com/a.jpg"));
+        assert!(!is_safe_http_url("file:///etc/passwd"));
+        assert!(!is_safe_http_url("data:image/png;base64,abc"));
+
+        assert!(url_looks_like_image("https://cdn.example.com/photo.WEBP?w=600"));
+        assert!(url_looks_like_image("https://cdn.example.com/pic.JPG#hero"));
+        assert!(!url_looks_like_image("https://cdn.example.com/article.html"));
+    }
 }

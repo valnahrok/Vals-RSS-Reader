@@ -39,7 +39,7 @@ fn whitespace_regex() -> &'static Regex {
 
 fn img_tag_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"(?i)<img\b[^>]*>"#).expect("valid regex"))
+    RE.get_or_init(|| Regex::new(r"(?i)<img\b[^>]*>").expect("valid regex"))
 }
 
 fn img_attr_src_regex() -> &'static Regex {
@@ -53,9 +53,28 @@ fn img_attr_src_regex() -> &'static Regex {
 fn youtube_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r#"(?:youtu\.be/|youtube\.com/(?:watch\?.*v=|embed/|v/|shorts/))([A-Za-z0-9_-]{11})"#)
+        Regex::new(r"(?:youtu\.be/|youtube\.com/(?:watch\?.*v=|embed/|v/|shorts/))([A-Za-z0-9_-]{11})")
             .expect("valid regex")
     })
+}
+
+#[inline]
+fn contains_ascii_ignore_case(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
+#[inline]
+fn is_http_scheme(url: &str) -> bool {
+    url.as_bytes()
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"http://"))
+        || url
+            .as_bytes()
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case(b"https://"))
 }
 
 /// Strips all HTML tags, script/style blocks, and normalizes whitespace into clean plain text.
@@ -119,9 +138,7 @@ pub fn create_snippet(plain_text: &str, max_chars: usize) -> String {
 /// Fast ASCII check to skip regex scanning on HTML fragments that contain no `<img>` tags.
 #[inline]
 fn contains_img_tag(html: &str) -> bool {
-    html.as_bytes()
-        .windows(4)
-        .any(|w| w[0] == b'<' && w[1].eq_ignore_ascii_case(&b'i') && w[2].eq_ignore_ascii_case(&b'm') && w[3].eq_ignore_ascii_case(&b'g'))
+    contains_ascii_ignore_case(html, b"<img")
 }
 
 /// Extracts the first HTTP/HTTPS `<img src/data-src="...">` URL from HTML content.
@@ -164,7 +181,7 @@ pub fn extract_all_image_urls(html: &str) -> Vec<String> {
 }
 
 /// Visits every remote image URL associated with an article (thumbnail, inline `<img>` tags,
-/// and YouTube fallback thumbnail) with minimal heap allocations — ideal for hashing & cache sweeps.
+/// and `YouTube` fallback thumbnail) with minimal heap allocations — ideal for hashing & cache sweeps.
 pub fn visit_article_image_urls<F: FnMut(&str)>(
     image_url: Option<&str>,
     content: &str,
@@ -201,7 +218,7 @@ pub fn visit_article_image_urls<F: FnMut(&str)>(
 }
 
 /// Collects every remote image URL associated with an article (thumbnail, inline `<img>` tags,
-/// and YouTube fallback thumbnail) so prefetching and cache deletion stay in sync.
+/// and `YouTube` fallback thumbnail) so prefetching and cache deletion stay in sync.
 pub fn collect_article_image_urls(
     image_url: Option<&str>,
     content: &str,
@@ -211,13 +228,12 @@ pub fn collect_article_image_urls(
     visit_article_image_urls(image_url, content, link, |url| out.push(url.to_string()));
 }
 
-/// Returns true if the URL belongs to YouTube.
+/// Returns `true` if the URL belongs to `YouTube` (zero heap allocations).
 pub fn is_youtube_url(url: &str) -> bool {
-    let lower = url.to_lowercase();
-    lower.contains("youtube.com") || lower.contains("youtu.be")
+    contains_ascii_ignore_case(url, b"youtube.com") || contains_ascii_ignore_case(url, b"youtu.be")
 }
 
-/// Extracts the 11-character YouTube video ID if present.
+/// Extracts the 11-character `YouTube` video ID if present.
 pub fn extract_youtube_video_id(url: &str) -> Option<String> {
     youtube_regex()
         .captures(url)
@@ -474,7 +490,7 @@ fn walk_block_node(
                 "p" => {
                     flush_inline_buf(blocks, inline_buf);
                     let mut spans = Vec::new();
-                    collect_inline_or_images(node, blocks, &mut spans);
+                    collect_inline(node, Some(blocks), &mut spans);
                     flush_inline_buf(blocks, &mut spans);
                 }
                 "div" | "section" | "article" | "main" | "header" | "footer" | "figure"
@@ -513,7 +529,7 @@ fn walk_block_node(
                             && cel.name() == "li"
                         {
                             let mut item_spans = Vec::new();
-                            collect_inline_spans(child, &mut item_spans);
+                            collect_inline(child, None, &mut item_spans);
                             let norm = normalize_spans(item_spans);
                             if !norm.is_empty() {
                                 items.push(norm);
@@ -528,7 +544,7 @@ fn walk_block_node(
                     flush_inline_buf(blocks, inline_buf);
                     if let Some(src) = el.attr("src").or_else(|| el.attr("data-src")) {
                         let src = src.trim();
-                        if src.starts_with("http://") || src.starts_with("https://") {
+                        if is_http_scheme(src) {
                             let alt = el.attr("alt").unwrap_or("").trim().to_string();
                             blocks.push(ArticleBlock::Image {
                                 url: src.to_string(),
@@ -554,7 +570,7 @@ fn walk_block_node(
                     flush_inline_buf(blocks, inline_buf);
                 }
                 _ => {
-                    collect_inline_or_images(node, blocks, inline_buf);
+                    collect_inline(node, Some(blocks), inline_buf);
                 }
             }
         }
@@ -566,9 +582,11 @@ fn walk_block_node(
     }
 }
 
-fn collect_inline_or_images(
+/// Collects formatted inline spans from a DOM subtree. When `blocks` is `Some`, embedded `<img>`
+/// tags and `<br>` breaks split the current paragraph cleanly into standalone `ArticleBlock`s.
+fn collect_inline(
     node: NodeRef<'_, Node>,
-    blocks: &mut Vec<ArticleBlock>,
+    mut blocks: Option<&mut Vec<ArticleBlock>>,
     spans: &mut Vec<InlineSpan>,
 ) {
     match node.value() {
@@ -578,12 +596,14 @@ fn collect_inline_or_images(
         Node::Element(el) => match el.name() {
             "script" | "style" | "noscript" => {}
             "img" => {
-                if let Some(src) = el.attr("src").or_else(|| el.attr("data-src")) {
+                if let Some(blocks_out) = blocks.as_deref_mut()
+                    && let Some(src) = el.attr("src").or_else(|| el.attr("data-src"))
+                {
                     let src = src.trim();
-                    if src.starts_with("http://") || src.starts_with("https://") {
-                        flush_inline_buf(blocks, spans);
+                    if is_http_scheme(src) {
+                        flush_inline_buf(blocks_out, spans);
                         let alt = el.attr("alt").unwrap_or("").trim().to_string();
-                        blocks.push(ArticleBlock::Image {
+                        blocks_out.push(ArticleBlock::Image {
                             url: src.to_string(),
                             alt,
                         });
@@ -591,33 +611,33 @@ fn collect_inline_or_images(
                 }
             }
             "br" => {
-                flush_inline_buf(blocks, spans);
+                if let Some(blocks_out) = blocks.as_deref_mut() {
+                    flush_inline_buf(blocks_out, spans);
+                }
             }
             "a" => {
-                // Check if the anchor wraps an image
                 let mut found_img = false;
-                for child in node.children() {
-                    if let Node::Element(cel) = child.value()
-                        && cel.name() == "img"
-                    {
-                        collect_inline_or_images(child, blocks, spans);
-                        found_img = true;
+                if let Some(blocks_out) = blocks.as_deref_mut() {
+                    for child in node.children() {
+                        if let Node::Element(cel) = child.value()
+                            && cel.name() == "img"
+                        {
+                            collect_inline(child, Some(blocks_out), spans);
+                            found_img = true;
+                        }
                     }
                 }
                 let mut text = String::new();
                 collect_plain_text(node, &mut text);
                 let cleaned = whitespace_regex().replace_all(text.trim(), " ").into_owned();
-                if let Some(href) = el.attr("href") {
-                    if !cleaned.is_empty()
-                        && (href.starts_with("http://") || href.starts_with("https://"))
-                    {
-                        spans.push(InlineSpan::Link {
-                            text: cleaned,
-                            href: href.to_string(),
-                        });
-                    } else if !cleaned.is_empty() && !found_img {
-                        spans.push(InlineSpan::Text(cleaned));
-                    }
+                if let Some(href) = el.attr("href")
+                    && !cleaned.is_empty()
+                    && is_http_scheme(href.trim())
+                {
+                    spans.push(InlineSpan::Link {
+                        text: cleaned,
+                        href: href.trim().to_string(),
+                    });
                 } else if !cleaned.is_empty() && !found_img {
                     spans.push(InlineSpan::Text(cleaned));
                 }
@@ -645,61 +665,7 @@ fn collect_inline_or_images(
             }
             _ => {
                 for child in node.children() {
-                    collect_inline_or_images(child, blocks, spans);
-                }
-            }
-        },
-        _ => {}
-    }
-}
-
-fn collect_inline_spans(node: NodeRef<'_, Node>, spans: &mut Vec<InlineSpan>) {
-    match node.value() {
-        Node::Text(t) => spans.push(InlineSpan::Text(t.text.to_string())),
-        Node::Element(el) => match el.name() {
-            "script" | "style" | "noscript" | "img" => {}
-            "a" => {
-                let mut text = String::new();
-                collect_plain_text(node, &mut text);
-                let cleaned = whitespace_regex().replace_all(text.trim(), " ").into_owned();
-                if let Some(href) = el.attr("href")
-                    && !cleaned.is_empty()
-                    && (href.starts_with("http://") || href.starts_with("https://"))
-                {
-                    spans.push(InlineSpan::Link {
-                        text: cleaned,
-                        href: href.to_string(),
-                    });
-                    return;
-                }
-                if !cleaned.is_empty() {
-                    spans.push(InlineSpan::Text(cleaned));
-                }
-            }
-            "strong" | "b" => {
-                let mut text = String::new();
-                collect_plain_text(node, &mut text);
-                if !text.trim().is_empty() {
-                    spans.push(InlineSpan::Bold(text));
-                }
-            }
-            "em" | "i" => {
-                let mut text = String::new();
-                collect_plain_text(node, &mut text);
-                if !text.trim().is_empty() {
-                    spans.push(InlineSpan::Italic(text));
-                }
-            }
-            "code" => {
-                let mut text = String::new();
-                collect_raw_text(node, &mut text);
-                if !text.trim().is_empty() {
-                    spans.push(InlineSpan::Code(text));
-                }
-            }
-            _ => {
-                for child in node.children() {
-                    collect_inline_spans(child, spans);
+                    collect_inline(child, blocks.as_deref_mut(), spans);
                 }
             }
         },

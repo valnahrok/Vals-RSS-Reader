@@ -7,10 +7,9 @@ use chrono::Timelike;
 use futures::stream::{self, StreamExt};
 use gpui::prelude::*;
 use gpui::{
-    Anchor, Animation, AnimationExt, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight,
-    KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollHandle,
-    ScrollStrategy, SharedString, Subscription, Task, UniformListScrollHandle, Window,
-    WindowControlArea, anchored, deferred, div, ease_out_quint, img, point, px, quadratic, svg,
+    Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton,
+    MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollHandle, ScrollStrategy, SharedString,
+    Subscription, Task, UniformListScrollHandle, Window, div, px,
 };
 
 use crate::db::Database;
@@ -27,13 +26,15 @@ use crate::services::html_parser::{
     ArticleBlock, extract_all_image_urls, extract_youtube_video_id, format_pub_date,
     format_titlebar_clock, is_youtube_url, parse_article_html,
 };
-use crate::services::i18n::{APP_NAME, tr, tr_fmt};
+use crate::services::i18n::{tr, tr_fmt};
 use crate::services::image_cache::ImageCache;
 use crate::services::notifications::notify_new_articles;
 use crate::services::opml::{export_to_opml, import_from_opml};
 use crate::ui::scrollbar::ScrollbarState;
 use crate::ui::text_input::{TextInput, TextInputEvent};
-use crate::ui::theme::{ActiveTooltip, Theme, TooltipPlacement, TooltipProbe};
+use crate::ui::theme::Theme;
+use crate::ui::titlebar::render_tooltip_overlay;
+use crate::ui::tooltip::{ActiveTooltip, TooltipPlacement, TooltipProbe};
 
 const ARTICLE_PAGE_SIZE: usize = 500;
 
@@ -108,12 +109,12 @@ pub struct ValsRssApp {
 
     // Toast notification, anchored hover tooltip & titlebar clock
     pub toast_message: Option<String>,
-    toast_exiting: bool,
-    toast_seq: u64,
+    pub(crate) toast_exiting: bool,
+    pub(crate) toast_seq: u64,
     hovered_tooltip_id: Option<SharedString>,
     active_tooltip: Option<ActiveTooltip>,
     tooltip_delay_task: Option<Task<()>>,
-    titlebar_clock: SharedString,
+    pub(crate) titlebar_clock: SharedString,
 
     // Settings view (rendered inline in Reader column) + modal state
     pub is_settings_open: bool,
@@ -228,7 +229,7 @@ impl ValsRssApp {
                     this.schedule_search(text.clone(), cx);
                 }
                 TextInputEvent::Submit(text) => {
-                    this.search_query = text.clone();
+                    this.search_query.clone_from(text);
                     this.reload_articles(true, cx);
                 }
                 TextInputEvent::Escape => {
@@ -279,7 +280,7 @@ impl ValsRssApp {
                     this.folder_modal_open = false;
                     cx.notify();
                 }
-                _ => {}
+                TextInputEvent::Changed(_) => {}
             },
         ));
 
@@ -309,7 +310,7 @@ impl ValsRssApp {
                     this.editing_folder_id = None;
                     cx.notify();
                 }
-                _ => {}
+                TextInputEvent::Changed(_) => {}
             },
         ));
 
@@ -317,20 +318,20 @@ impl ValsRssApp {
         let db_for_close = db.clone();
         window.on_window_should_close(cx, move |window, _cx| {
             let bounds = window.bounds();
-            let mut s = db_for_close.settings();
-            let w: f32 = bounds.size.width.into();
-            let h: f32 = bounds.size.height.into();
-            let x: f32 = bounds.origin.x.into();
-            let y: f32 = bounds.origin.y.into();
-            if w >= 800.0 && h >= 550.0 {
-                s.window_width = w;
-                s.window_height = h;
+            let mut saved = db_for_close.settings();
+            let win_w: f32 = bounds.size.width.into();
+            let win_h: f32 = bounds.size.height.into();
+            let win_x: f32 = bounds.origin.x.into();
+            let win_y: f32 = bounds.origin.y.into();
+            if win_w >= 800.0 && win_h >= 550.0 {
+                saved.window_width = win_w;
+                saved.window_height = win_h;
             }
-            if (-4000.0..=8000.0).contains(&x) && (-2000.0..=4000.0).contains(&y) {
-                s.window_x = Some(x);
-                s.window_y = Some(y);
+            if (-4000.0..=8000.0).contains(&win_x) && (-2000.0..=4000.0).contains(&win_y) {
+                saved.window_x = Some(win_x);
+                saved.window_y = Some(win_y);
             }
-            let _ = db_for_close.save_settings(&s);
+            let _ = db_for_close.save_settings(&saved);
             db_for_close.checkpoint_and_optimize();
             true
         });
@@ -441,8 +442,7 @@ impl ValsRssApp {
                             .cleanup_interval
                             .as_days()
                             .and_then(|days| db_clean.cleanup_old_articles(days).ok())
-                            .map(|(count, _)| count)
-                            .unwrap_or(0);
+                            .map_or(0, |(count, _)| count);
                         let referenced_hashes = db_clean.get_all_referenced_image_hashes();
                         cache_clean.sync_and_migrate_disk_cache(&referenced_hashes);
                         deleted
@@ -480,7 +480,7 @@ impl ValsRssApp {
         cx.spawn(async move |this, cx| {
             loop {
                 let secs_to_next_min =
-                    60u64.saturating_sub(chrono::Utc::now().second() as u64).max(1);
+                    60u64.saturating_sub(u64::from(chrono::Utc::now().second())).max(1);
                 cx.background_executor()
                     .timer(Duration::from_secs(secs_to_next_min))
                     .await;
@@ -561,19 +561,11 @@ impl ValsRssApp {
         }));
     }
 
-    pub fn open_in_browser(&self, url: &str) {
-        let trimmed = url.trim();
-        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-            let _ = open::that(trimmed);
-        }
-    }
-
     // =========================================================================
     // Element-Anchored Hover Tooltips (positioned cleanly below/above icons)
     // =========================================================================
 
     pub fn tooltip_probe(
-        &self,
         id: impl Into<SharedString>,
         text: impl Into<SharedString>,
         placement: TooltipPlacement,
@@ -1070,7 +1062,7 @@ impl ValsRssApp {
         self.article_offset = self.articles.len();
 
         if let Ok(candidate_urls) = self.db.delete_article(article_id) {
-            self.purge_deleted_image_urls(candidate_urls);
+            self.purge_deleted_image_urls(&candidate_urls);
         }
         if !removed.is_read {
             self.adjust_unread_count(removed.feed_id, -1);
@@ -1626,7 +1618,7 @@ impl ValsRssApp {
         };
 
         if let Ok(candidate_urls) = self.db.delete_feed(feed_id) {
-            self.purge_deleted_image_urls(candidate_urls);
+            self.purge_deleted_image_urls(&candidate_urls);
             self.sidebar_filter = next_filter;
             self.reload_feeds_and_folders();
             self.reload_articles(true, cx);
@@ -1643,11 +1635,11 @@ impl ValsRssApp {
     /// Removes cached images for deleted articles/feeds off the UI thread, preserving any URL
     /// that is still referenced by another remaining article.
     /// Fast-paths to 0 DB queries when none of the candidate images are cached or in-flight.
-    fn purge_deleted_image_urls(&self, candidate_urls: Vec<String>) {
+    fn purge_deleted_image_urls(&self, candidate_urls: &[String]) {
         if candidate_urls.is_empty() {
             return;
         }
-        let candidate_hashes = ImageCache::hash_urls(&candidate_urls);
+        let candidate_hashes = ImageCache::hash_urls(candidate_urls);
         if !self.image_cache.has_any_hash(&candidate_hashes) {
             return;
         }
@@ -1708,7 +1700,7 @@ impl ValsRssApp {
             && let Ok((deleted, expired_urls)) = self.db.cleanup_old_articles(days)
             && deleted > 0
         {
-            self.purge_deleted_image_urls(expired_urls);
+            self.purge_deleted_image_urls(&expired_urls);
             self.reload_feeds_and_folders();
             self.reload_articles(true, cx);
         }
@@ -1772,7 +1764,7 @@ impl ValsRssApp {
         self.search_input
             .update(cx, |i, cx| i.set_placeholder(tr(lang, "search_placeholder"), cx));
         self.add_feed_title_input.update(cx, |i, cx| {
-            i.set_placeholder(tr(lang, "add_feed_custom_title_placeholder"), cx)
+            i.set_placeholder(tr(lang, "add_feed_custom_title_placeholder"), cx);
         });
         self.folder_modal_input
             .update(cx, |i, cx| i.set_placeholder(tr(lang, "folder_placeholder"), cx));
@@ -2066,289 +2058,11 @@ impl ValsRssApp {
             self.persist_panel_widths(cx);
         }
     }
-
-    fn render_custom_titlebar(
-        &self,
-        window: &Window,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let is_maximized = window.is_maximized();
-        let lang = self.settings.language;
-
-        div()
-            .id("custom-titlebar")
-            .w_full()
-            .h(px(37.0))
-            .min_h(px(37.0))
-            .flex_shrink_0()
-            .bg(theme.bg_sidebar)
-            .border_b_1()
-            .border_color(theme.border_glass)
-            .flex()
-            .items_center()
-            .justify_between()
-            // Left: App icon & title (fixed 264px balanced against right 264px for exact centering)
-            .child(
-                div()
-                    .id("titlebar-drag-left")
-                    .w(px(264.0))
-                    .h_full()
-                    .flex_shrink_0()
-                    .pl(px(12.0))
-                    .pr(px(8.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.0))
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(
-                        img("app/icon-titlebar.png")
-                            .size(px(18.0))
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.text_main)
-                            .truncate()
-                            .child(APP_NAME),
-                    ),
-            )
-            // Center: Live abbreviated weekday, date, and time (draggable)
-            .child(
-                div()
-                    .id("titlebar-drag-center")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text_muted)
-                            .truncate()
-                            .child(self.titlebar_clock.clone()),
-                    ),
-            )
-            // Right: Spacer + Mark-all-read, Search & Settings icons + divider + Windows controls (total 264px)
-            .child(
-                div()
-                    .w(px(264.0))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .window_control_area(WindowControlArea::Drag),
-                    )
-                    .child(
-                        div()
-                            .id("titlebar-mark-all-read-btn")
-                            .relative()
-                            .mt(px(1.0))
-                            .mr(px(6.0))
-                            .size(px(26.0))
-                            .flex_shrink_0()
-                            .rounded(px(6.0))
-                            .border_1()
-                            .border_color(gpui::transparent_black())
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|h| h.bg(theme.bg_sidebar_hover))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.mark_all_read(cx);
-                            }))
-                            .child(
-                                svg()
-                                    .path("icons/check-double.svg")
-                                    .size(px(14.0))
-                                    .text_color(theme.text_muted),
-                            )
-                            .child(self.tooltip_probe(
-                                "titlebar-mark-all-read-btn",
-                                tr(lang, "mark_all_read"),
-                                TooltipPlacement::BottomRight,
-                                cx,
-                            )),
-                    )
-                    .child({
-                        let search_active = self.is_search_open || !self.search_query.is_empty();
-                        div()
-                            .id("titlebar-search-btn")
-                            .relative()
-                            .mt(px(1.0))
-                            .mr(px(6.0))
-                            .size(px(26.0))
-                            .flex_shrink_0()
-                            .rounded(px(6.0))
-                            .border_1()
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(search_active, |el| {
-                                el.bg(theme.bg_active_item)
-                                    .border_color(theme.border_active_item)
-                            })
-                            .when(!search_active, |el| {
-                                el.border_color(gpui::transparent_black())
-                                    .hover(|h| h.bg(theme.bg_sidebar_hover))
-                            })
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_search_bar(window, cx);
-                            }))
-                            .child(
-                                svg()
-                                    .path("icons/search.svg")
-                                    .size(px(13.5))
-                                    .text_color(if search_active {
-                                        theme.accent_cyan
-                                    } else {
-                                        theme.text_muted
-                                    }),
-                            )
-                            .child(self.tooltip_probe(
-                                "titlebar-search-btn",
-                                tr(lang, "search_tooltip"),
-                                TooltipPlacement::BottomRight,
-                                cx,
-                            ))
-                    })
-                    .child(
-                        div()
-                            .id("titlebar-settings-btn")
-                            .relative()
-                            .mt(px(1.0))
-                            .size(px(26.0))
-                            .flex_shrink_0()
-                            .rounded(px(6.0))
-                            .border_1()
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(self.is_settings_open, |el| {
-                                el.bg(theme.bg_active_item)
-                                    .border_color(theme.border_active_item)
-                            })
-                            .when(!self.is_settings_open, |el| {
-                                el.border_color(gpui::transparent_black())
-                                    .hover(|h| h.bg(theme.bg_sidebar_hover))
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.is_settings_open {
-                                    this.cancel_settings_view(cx);
-                                } else {
-                                    this.open_settings_view(cx);
-                                }
-                            }))
-                            .child(
-                                svg()
-                                    .path("icons/gear.svg")
-                                    .size(px(14.0))
-                                    .text_color(if self.is_settings_open {
-                                        theme.accent_cyan
-                                    } else {
-                                        theme.text_muted
-                                    }),
-                            )
-                            .child(self.tooltip_probe(
-                                "titlebar-settings-btn",
-                                tr(lang, "settings_title"),
-                                TooltipPlacement::BottomRight,
-                                cx,
-                            )),
-                    )
-                    // Subtle vertical separator between Settings icon and window controls
-                    .child(
-                        div()
-                            .mt(px(1.0))
-                            .mx(px(8.0))
-                            .w(px(1.0))
-                            .h(px(16.0))
-                            .flex_shrink_0()
-                            .bg(theme.border_glass),
-                    )
-                    .child(
-                        div()
-                            .id("titlebar-min-btn")
-                            .w(px(46.0))
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .window_control_area(WindowControlArea::Min)
-                            .hover(|h| h.bg(theme.bg_sidebar_hover))
-                            .child(
-                                svg()
-                                    .path("icons/window-minimize.svg")
-                                    .size(px(12.0))
-                                    .text_color(theme.text_muted),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("titlebar-max-btn")
-                            .w(px(46.0))
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .window_control_area(WindowControlArea::Max)
-                            .hover(|h| h.bg(theme.bg_sidebar_hover))
-                            .child(
-                                svg()
-                                    .path(if is_maximized {
-                                        "icons/window-restore.svg"
-                                    } else {
-                                        "icons/window-maximize.svg"
-                                    })
-                                    .size(px(12.0))
-                                    .text_color(theme.text_muted),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("titlebar-close-btn")
-                            .group("titlebar-close-grp")
-                            .w(px(46.0))
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .window_control_area(WindowControlArea::Close)
-                            .hover(|h| h.bg(theme.danger))
-                            .child(
-                                svg()
-                                    .path("icons/window-close.svg")
-                                    .size(px(12.0))
-                                    .text_color(theme.text_muted)
-                                    .group_hover("titlebar-close-grp", |s| {
-                                        s.text_color(gpui::white())
-                                    }),
-                            ),
-                    ),
-            )
-    }
 }
 
 impl Render for ValsRssApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::from_mode(self.settings.theme);
+        let theme = Theme::for_mode(self.settings.theme);
         let modal_layers = self.render_modals(theme, cx);
 
         div()
@@ -2401,7 +2115,7 @@ impl Render for ValsRssApp {
                             .flex_shrink_0()
                             .bg(theme.border_glass)
                             .cursor_col_resize()
-                            .hover(|h| h.bg(theme.accent_cyan))
+                            .hover(|h| h.bg(theme.accent))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, event: &gpui::MouseDownEvent, _, _| {
@@ -2424,7 +2138,7 @@ impl Render for ValsRssApp {
                             .flex_shrink_0()
                             .bg(theme.border_glass)
                             .cursor_col_resize()
-                            .hover(|h| h.bg(theme.accent_cyan))
+                            .hover(|h| h.bg(theme.accent))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, event: &gpui::MouseDownEvent, _, _| {
@@ -2447,155 +2161,15 @@ impl Render for ValsRssApp {
             )
             // Floating Search Bar Popover (drops cleanly right below the Titlebar Search Icon)
             .when(self.is_search_open, |el| {
-                el.child(
-                    deferred(
-                        div()
-                            .id("titlebar-search-popover")
-                            .occlude()
-                            .absolute()
-                            .top(px(43.0))
-                            .right(px(140.0))
-                            .w(px(310.0))
-                            .p(px(8.0))
-                            .rounded(px(8.0))
-                            .bg(theme.modal_bg)
-                            .border_1()
-                            .border_color(theme.tooltip_border)
-                            .shadow_lg()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(self.search_input.clone()),
-                            )
-                            .child(
-                                div()
-                                    .id("titlebar-search-clear-btn")
-                                    .size(px(30.0))
-                                    .flex_shrink_0()
-                                    .rounded(px(6.0))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .hover(|h| h.bg(theme.bg_card_hover))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.clear_and_close_search(window, cx);
-                                    }))
-                                    .child(
-                                        svg()
-                                            .path("icons/xmark.svg")
-                                            .size(px(14.0))
-                                            .text_color(theme.text_muted),
-                                    ),
-                            ),
-                    )
-                    .with_priority(90),
-                )
+                el.child(self.render_search_popover(theme, cx))
             })
             // Element-Anchored Hover Tooltip Overlay (cleanly below/above icon, never on cursor)
             .when_some(self.active_tooltip.clone(), |el, tip| {
-                let (pos, corner) = match tip.placement {
-                    TooltipPlacement::BottomRight => (
-                        point(
-                            tip.bounds.origin.x + tip.bounds.size.width,
-                            tip.bounds.origin.y + tip.bounds.size.height + px(7.0),
-                        ),
-                        Anchor::TopRight,
-                    ),
-                    TooltipPlacement::TopRight => (
-                        point(
-                            tip.bounds.origin.x + tip.bounds.size.width,
-                            tip.bounds.origin.y - px(7.0),
-                        ),
-                        Anchor::BottomRight,
-                    ),
-                };
-
-                el.child(
-                    deferred(
-                        anchored()
-                            .position(pos)
-                            .anchor(corner)
-                            .snap_to_window_with_margin(px(8.0))
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .py(px(5.0))
-                                    .rounded(px(6.0))
-                                    .bg(theme.tooltip_bg)
-                                    .border_1()
-                                    .border_color(theme.tooltip_border)
-                                    .shadow_md()
-                                    .font_family("Inter")
-                                    .text_size(px(11.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme.text_main)
-                                    .whitespace_nowrap()
-                                    .child(tip.text),
-                            ),
-                    )
-                    .with_priority(95),
-                )
+                el.child(render_tooltip_overlay(tip, theme))
             })
             // Global Toast Overlay (slides down cleanly under the custom titlebar)
             .when_some(self.toast_message.clone(), |el, msg| {
-                let exiting = self.toast_exiting;
-                let anim_id = SharedString::from(format!(
-                    "toast-anim-{}-{}",
-                    self.toast_seq,
-                    if exiting { "out" } else { "in" }
-                ));
-                let anim = if exiting {
-                    Animation::new(Duration::from_millis(260)).with_easing(quadratic)
-                } else {
-                    Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint())
-                };
-                el.child(
-                    deferred(
-                        div()
-                            .absolute()
-                            .top(px(46.0))
-                            .left_0()
-                            .right_0()
-                            .flex()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .px(px(18.0))
-                                    .py(px(10.0))
-                                    .rounded(px(20.0))
-                                    .bg(theme.toast_bg)
-                                    .border_1()
-                                    .border_color(theme.toast_border)
-                                    .shadow_lg()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .text_size(px(13.0))
-                                    .text_color(theme.text_main)
-                                    .child(
-                                        svg()
-                                            .path("icons/circle-check.svg")
-                                            .size(px(15.0))
-                                            .text_color(theme.accent_cyan),
-                                    )
-                                    .child(msg),
-                            )
-                            .with_animation(anim_id, anim, move |el, delta| {
-                                let progress = if exiting { 1.0 - delta } else { delta };
-                                let y = -48.0 + 94.0 * progress;
-                                el.top(px(y)).opacity(progress.clamp(0.0, 1.0))
-                            }),
-                    )
-                    .with_priority(100),
-                )
+                el.child(self.render_toast_overlay(msg, theme))
             })
     }
 }

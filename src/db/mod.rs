@@ -41,7 +41,7 @@ pub struct SidebarSnapshot {
     pub global_counts: GlobalCounts,
 }
 
-/// Lightweight snapshot used exclusively for OPML export (zero unread-count subqueries or stat() calls).
+/// Lightweight snapshot used exclusively for OPML export (zero unread-count subqueries or `stat()` calls).
 pub struct OpmlExportData {
     pub folders: Vec<(i64, String)>,
     pub feeds: Vec<OpmlExportFeed>,
@@ -398,7 +398,7 @@ impl Database {
                 "cleanup_interval" => s.cleanup_interval = CleanupInterval::from_db(&val),
                 "confirm_delete_feed" => s.confirm_delete_feed = val.eq_ignore_ascii_case("true"),
                 "desktop_notifications" => {
-                    s.desktop_notifications = val.eq_ignore_ascii_case("true")
+                    s.desktop_notifications = val.eq_ignore_ascii_case("true");
                 }
                 "sidebar_width" => {
                     if let Ok(w) = val.parse::<f32>() {
@@ -617,7 +617,7 @@ impl Database {
     }
 
     /// Persists an entire batch of fetched feeds (headers + new articles) in one single
-    /// SQLite transaction with a single deleted_articles lookup — eliminating lock contention.
+    /// SQLite transaction with a single `deleted_articles` lookup — eliminating lock contention.
     pub fn commit_sync_batch(&self, results: Vec<FeedSyncResult>) -> Result<usize> {
         if results.is_empty() {
             return Ok(0);
@@ -812,17 +812,18 @@ impl Database {
             return Ok(None);
         }
         let conn = self.conn.lock();
-        let exists: Option<i64> = conn
-            .query_row(
-                "SELECT id FROM folders WHERE LOWER(name) = LOWER(?1)",
-                params![name],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let exists: Option<i64> = {
+            let mut stmt =
+                conn.prepare_cached("SELECT id FROM folders WHERE LOWER(name) = LOWER(?1)")?;
+            stmt.query_row(params![name], |row| row.get(0)).optional()?
+        };
         if exists.is_some() {
             return Ok(None);
         }
-        conn.execute("INSERT INTO folders (name) VALUES (?1)", params![name])?;
+        {
+            let mut stmt = conn.prepare_cached("INSERT INTO folders (name) VALUES (?1)")?;
+            stmt.execute(params![name])?;
+        }
         Ok(Some(conn.last_insert_rowid()))
     }
 
@@ -832,16 +833,15 @@ impl Database {
             return Ok(());
         }
         let conn = self.conn.lock();
-        conn.execute(
-            "UPDATE folders SET name = ?1 WHERE id = ?2",
-            params![new_name, folder_id],
-        )?;
+        let mut stmt = conn.prepare_cached("UPDATE folders SET name = ?1 WHERE id = ?2")?;
+        stmt.execute(params![new_name, folder_id])?;
         Ok(())
     }
 
     pub fn delete_folder(&self, folder_id: i64) -> Result<()> {
         let conn = self.conn.lock();
-        conn.execute("DELETE FROM folders WHERE id = ?1", params![folder_id])?;
+        let mut stmt = conn.prepare_cached("DELETE FROM folders WHERE id = ?1")?;
+        stmt.execute(params![folder_id])?;
         Ok(())
     }
 
@@ -854,10 +854,12 @@ impl Database {
         folder_id: Option<i64>,
     ) -> Result<Option<i64>> {
         let conn = self.conn.lock();
-        let changed = conn.execute(
-            "INSERT OR IGNORE INTO feeds (title, site_url, feed_url, folder_id) VALUES (?1, ?2, ?3, ?4)",
-            params![title, site_url, feed_url, folder_id],
-        )?;
+        let changed = {
+            let mut stmt = conn.prepare_cached(
+                "INSERT OR IGNORE INTO feeds (title, site_url, feed_url, folder_id) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            stmt.execute(params![title, site_url, feed_url, folder_id])?
+        };
         if changed > 0 {
             Ok(Some(conn.last_insert_rowid()))
         } else {
@@ -871,10 +873,8 @@ impl Database {
             return Ok(());
         }
         let conn = self.conn.lock();
-        conn.execute(
-            "UPDATE feeds SET title = ?1 WHERE id = ?2",
-            params![new_title, feed_id],
-        )?;
+        let mut stmt = conn.prepare_cached("UPDATE feeds SET title = ?1 WHERE id = ?2")?;
+        stmt.execute(params![new_title, feed_id])?;
         Ok(())
     }
 
@@ -886,7 +886,7 @@ impl Database {
 
         let mut candidate_urls = Vec::new();
         {
-            let mut stmt = tx.prepare(
+            let mut stmt = tx.prepare_cached(
                 "SELECT image_url, content, link FROM articles WHERE feed_id = ?1",
             )?;
             let rows = stmt.query_map(params![feed_id], |row| {
@@ -906,17 +906,18 @@ impl Database {
             }
         }
 
-        tx.execute("DELETE FROM feeds WHERE id = ?1", params![feed_id])?;
+        {
+            let mut stmt = tx.prepare_cached("DELETE FROM feeds WHERE id = ?1")?;
+            stmt.execute(params![feed_id])?;
+        }
         tx.commit()?;
         Ok(candidate_urls)
     }
 
     pub fn update_feed_folder(&self, feed_id: i64, folder_id: Option<i64>) -> Result<()> {
         let conn = self.conn.lock();
-        conn.execute(
-            "UPDATE feeds SET folder_id = ?1 WHERE id = ?2",
-            params![folder_id, feed_id],
-        )?;
+        let mut stmt = conn.prepare_cached("UPDATE feeds SET folder_id = ?1 WHERE id = ?2")?;
+        stmt.execute(params![folder_id, feed_id])?;
         Ok(())
     }
 
@@ -949,8 +950,9 @@ impl Database {
 
         let trimmed_search = search_query.trim();
         if !trimmed_search.is_empty() {
-            conditions.push("(a.title LIKE ? OR a.snippet LIKE ?)");
-            let like = format!("%{trimmed_search}%");
+            conditions.push(r"(a.title LIKE ? ESCAPE '\' OR a.snippet LIKE ? ESCAPE '\')");
+            let escaped = escape_like_pattern(trimmed_search);
+            let like = format!("%{escaped}%");
             sql_params.push(rusqlite::types::Value::Text(like.clone()));
             sql_params.push(rusqlite::types::Value::Text(like));
         }
@@ -1042,26 +1044,28 @@ impl Database {
     pub fn set_read_status(&self, article_id: i64, is_read: bool) -> Result<()> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached("UPDATE articles SET is_read = ?1 WHERE id = ?2")?;
-        stmt.execute(params![if is_read { 1 } else { 0 }, article_id])?;
+        stmt.execute(params![i32::from(is_read), article_id])?;
         Ok(())
     }
 
     pub fn set_starred_status(&self, article_id: i64, is_starred: bool) -> Result<()> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached("UPDATE articles SET is_starred = ?1 WHERE id = ?2")?;
-        stmt.execute(params![if is_starred { 1 } else { 0 }, article_id])?;
+        stmt.execute(params![i32::from(is_starred), article_id])?;
         Ok(())
     }
 
     pub fn mark_all_read(&self, feed_id: Option<i64>) -> Result<()> {
         let conn = self.conn.lock();
         if let Some(fid) = feed_id {
-            conn.execute(
+            let mut stmt = conn.prepare_cached(
                 "UPDATE articles SET is_read = 1 WHERE feed_id = ?1 AND is_read = 0",
-                params![fid],
             )?;
+            stmt.execute(params![fid])?;
         } else {
-            conn.execute("UPDATE articles SET is_read = 1 WHERE is_read = 0", [])?;
+            let mut stmt =
+                conn.prepare_cached("UPDATE articles SET is_read = 1 WHERE is_read = 0")?;
+            stmt.execute([])?;
         }
         Ok(())
     }
@@ -1084,33 +1088,35 @@ impl Database {
         let conn = self.conn.lock();
         let tx = conn.unchecked_transaction()?;
         let mut candidate_urls = Vec::new();
-        if let Some((guid, image_url, content, link)) = tx
-            .query_row(
+        let existing = {
+            let mut stmt = tx.prepare_cached(
                 "SELECT guid, image_url, content, link FROM articles WHERE id = ?1",
-                params![article_id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, String>(2).unwrap_or_default(),
-                        row.get::<_, String>(3).unwrap_or_default(),
-                    ))
-                },
-            )
+            )?;
+            stmt.query_row(params![article_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2).unwrap_or_default(),
+                    row.get::<_, String>(3).unwrap_or_default(),
+                ))
+            })
             .optional()?
-        {
+        };
+        if let Some((guid, image_url, content, link)) = existing {
             collect_article_image_urls(
                 image_url.as_deref(),
                 &content,
                 &link,
                 &mut candidate_urls,
             );
-            tx.execute(
-                "INSERT OR IGNORE INTO deleted_articles (guid) VALUES (?1)",
-                params![guid],
-            )?;
+            let mut stmt =
+                tx.prepare_cached("INSERT OR IGNORE INTO deleted_articles (guid) VALUES (?1)")?;
+            stmt.execute(params![guid])?;
         }
-        tx.execute("DELETE FROM articles WHERE id = ?1", params![article_id])?;
+        {
+            let mut stmt = tx.prepare_cached("DELETE FROM articles WHERE id = ?1")?;
+            stmt.execute(params![article_id])?;
+        }
         tx.commit()?;
         Ok(candidate_urls)
     }
@@ -1122,7 +1128,7 @@ impl Database {
 
         let mut candidate_urls = Vec::new();
         {
-            let mut stmt = tx.prepare(
+            let mut stmt = tx.prepare_cached(
                 "SELECT image_url, content, link FROM articles WHERE is_starred = 0 AND pub_date < ?1",
             )?;
             let rows = stmt.query_map(params![threshold], |row| {
@@ -1142,23 +1148,22 @@ impl Database {
             }
         }
 
-        let deleted = tx.execute(
-            "DELETE FROM articles WHERE is_starred = 0 AND pub_date < ?1",
-            params![threshold],
-        )?;
+        let deleted = {
+            let mut stmt = tx.prepare_cached(
+                "DELETE FROM articles WHERE is_starred = 0 AND pub_date < ?1",
+            )?;
+            stmt.execute(params![threshold])?
+        };
         tx.commit()?;
         Ok((deleted, candidate_urls))
     }
 
-    /// Returns URL hashes of every image currently referenced by any article in the database.
-    pub fn get_all_referenced_image_hashes(&self) -> HashSet<u64> {
-        let conn = self.conn.lock();
-        let mut hashes = HashSet::new();
+    fn visit_referenced_article_images<F: FnMut(&str) -> bool>(conn: &Connection, mut visit: F) {
         let Ok(mut stmt) = conn.prepare_cached(
             "SELECT image_url, content, link FROM articles \
              WHERE image_url IS NOT NULL OR content LIKE '%<img%' OR link LIKE '%youtu%'",
         ) else {
-            return hashes;
+            return;
         };
         let Ok(rows) = stmt.query_map([], |row| {
             Ok((
@@ -1167,13 +1172,29 @@ impl Database {
                 row.get::<_, String>(2).unwrap_or_default(),
             ))
         }) else {
-            return hashes;
+            return;
         };
         for row in rows.flatten() {
+            let mut keep_going = true;
             visit_article_image_urls(row.0.as_deref(), &row.1, &row.2, |url| {
-                hashes.insert(ImageCache::url_hash(url));
+                if keep_going && !visit(url) {
+                    keep_going = false;
+                }
             });
+            if !keep_going {
+                break;
+            }
         }
+    }
+
+    /// Returns URL hashes of every image currently referenced by any article in the database.
+    pub fn get_all_referenced_image_hashes(&self) -> HashSet<u64> {
+        let conn = self.conn.lock();
+        let mut hashes = HashSet::new();
+        Self::visit_referenced_article_images(&conn, |url| {
+            hashes.insert(ImageCache::url_hash(url));
+            true
+        });
         hashes
     }
 
@@ -1184,29 +1205,10 @@ impl Database {
             return candidates;
         }
         let conn = self.conn.lock();
-        let Ok(mut stmt) = conn.prepare_cached(
-            "SELECT image_url, content, link FROM articles \
-             WHERE image_url IS NOT NULL OR content LIKE '%<img%' OR link LIKE '%youtu%'",
-        ) else {
-            return candidates;
-        };
-        let Ok(rows) = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, Option<String>>(0)?,
-                row.get::<_, String>(1).unwrap_or_default(),
-                row.get::<_, String>(2).unwrap_or_default(),
-            ))
-        }) else {
-            return candidates;
-        };
-        for row in rows.flatten() {
-            if candidates.is_empty() {
-                break;
-            }
-            visit_article_image_urls(row.0.as_deref(), &row.1, &row.2, |url| {
-                candidates.remove(&ImageCache::url_hash(url));
-            });
-        }
+        Self::visit_referenced_article_images(&conn, |url| {
+            candidates.remove(&ImageCache::url_hash(url));
+            !candidates.is_empty()
+        });
         candidates
     }
 
@@ -1218,12 +1220,27 @@ impl Database {
 
     pub fn cleanup_deleted_guids(&self) -> Result<()> {
         let conn = self.conn.lock();
-        conn.execute(
+        let mut stmt = conn.prepare_cached(
             "DELETE FROM deleted_articles WHERE datetime(deleted_at) < datetime('now', '-30 days')",
-            [],
         )?;
+        stmt.execute([])?;
         Ok(())
     }
+}
+
+/// Escapes SQLite `LIKE` wildcard characters (`\`, `%`, `_`) so user search terms match literally.
+fn escape_like_pattern(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1537,8 +1554,8 @@ mod tests {
         // Clear live database and verify feeds/articles are empty while settings remain
         db.clear_database().unwrap();
         let snap = db.load_sidebar_snapshot().unwrap();
-        assert!(snap.feeds.is_empty());
-        assert!(snap.folders.is_empty());
+        assert_eq!(snap.feeds, []);
+        assert_eq!(snap.folders, []);
         assert_eq!(snap.global_counts.unread, 0);
 
         // Import the previously exported backup back into the live DB
@@ -1554,6 +1571,62 @@ mod tests {
         let junk_path = dir.join("not_a_db.db");
         fs::write(&junk_path, b"hello world").unwrap();
         assert!(db.import_database(&junk_path).is_err());
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_search_escapes_sql_like_wildcards() {
+        let (db, dir) = temp_db();
+        let feed_id = db
+            .add_feed_if_new("Deals", "https://deals.example", "https://deals.example/rss", None)
+            .unwrap()
+            .unwrap();
+        let now = chrono::Utc::now().timestamp();
+        db.commit_sync_batch(vec![FeedSyncResult {
+            feed_id,
+            etag: None,
+            modified: None,
+            headers_changed: false,
+            last_updated: "2026-12-29 14:00:00".into(),
+            articles: vec![
+                NewArticle {
+                    feed_id,
+                    guid: "g-1".into(),
+                    title: "50% Rabatt auf Rust_Book".into(),
+                    link: "https://deals.example/1".into(),
+                    snippet: "Angebot".into(),
+                    content: String::new(),
+                    author: String::new(),
+                    pub_date: now,
+                    image_url: None,
+                },
+                NewArticle {
+                    feed_id,
+                    guid: "g-2".into(),
+                    title: "Normaler Artikel".into(),
+                    link: "https://deals.example/2".into(),
+                    snippet: "Kein Sonderzeichen".into(),
+                    content: String::new(),
+                    author: String::new(),
+                    pub_date: now - 10,
+                    image_url: None,
+                },
+            ],
+        }])
+        .unwrap();
+
+        let pct = db
+            .get_articles_metadata(None, ArticleTabFilter::All, "%", 50, 0)
+            .unwrap();
+        assert_eq!(pct.len(), 1);
+        assert_eq!(pct[0].title.as_ref(), "50% Rabatt auf Rust_Book");
+
+        let underscore = db
+            .get_articles_metadata(None, ArticleTabFilter::All, "_", 50, 0)
+            .unwrap();
+        assert_eq!(underscore.len(), 1);
+        assert_eq!(underscore[0].title.as_ref(), "50% Rabatt auf Rust_Book");
 
         let _ = fs::remove_dir_all(dir);
     }

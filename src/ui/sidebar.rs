@@ -6,39 +6,13 @@ use gpui::{
 use crate::models::{Feed, SidebarFilter};
 use crate::services::i18n::tr;
 use crate::ui::app::ValsRssApp;
+use crate::ui::components::render_unread_badge;
 use crate::ui::scrollbar::VerticalScrollbar;
-use crate::ui::theme::{Theme, TooltipPlacement};
-
-fn render_unread_badge(count: usize, active: bool, theme: Theme) -> impl IntoElement {
-    div()
-        .flex_shrink_0()
-        .min_w(px(24.0))
-        .h(px(19.0))
-        .px(px(6.0))
-        .rounded_full()
-        .border_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(11.0))
-        .line_height(px(11.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_center()
-        .when(active, |b| {
-            b.bg(theme.active_badge_bg)
-                .border_color(theme.active_badge_border)
-                .text_color(theme.active_badge_text)
-        })
-        .when(!active, |b| {
-            b.bg(theme.bg_input)
-                .border_color(theme.border_glass)
-                .text_color(theme.text_muted)
-        })
-        .child(count.to_string())
-}
+use crate::ui::theme::Theme;
+use crate::ui::tooltip::TooltipPlacement;
 
 impl ValsRssApp {
-    pub fn render_sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_sidebar(&self, theme: &'static Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.settings.language;
         let is_all_active = self.sidebar_filter == SidebarFilter::All;
         let is_fetching = self.is_fetching;
@@ -113,7 +87,7 @@ impl ValsRssApp {
                                             .path("icons/folder-open.svg")
                                             .size(px(15.0))
                                             .text_color(if is_all_active {
-                                                theme.accent_cyan
+                                                theme.accent
                                             } else {
                                                 theme.text_muted
                                             })
@@ -162,7 +136,7 @@ impl ValsRssApp {
                                     .cursor_pointer()
                                     .text_color(theme.text_dim)
                                     .hover(|h| {
-                                        h.bg(theme.bg_sidebar_hover).text_color(theme.accent_cyan)
+                                        h.bg(theme.bg_sidebar_hover).text_color(theme.accent)
                                     })
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_create_folder_modal(window, cx);
@@ -173,7 +147,7 @@ impl ValsRssApp {
                                             .size(px(12.0))
                                             .text_color(theme.text_dim),
                                     )
-                                    .child(self.tooltip_probe(
+                                    .child(Self::tooltip_probe(
                                         "sidebar-quick-add-folder",
                                         tr(lang, "add_folder_tooltip"),
                                         TooltipPlacement::BottomRight,
@@ -190,19 +164,16 @@ impl ValsRssApp {
                             let folder_unread = folder.unread_count;
                             let expanded = !self.collapsed_folders.contains(&folder_id);
                             let folder_feed_rows: Vec<AnyElement> = if expanded {
-                                self.feeds_by_folder
-                                    .get(&folder_id)
-                                    .map(|indices| {
-                                        indices
-                                            .iter()
-                                            .filter_map(|&idx| self.feeds.get(idx))
-                                            .map(|feed| {
-                                                self.render_sidebar_feed_row(feed, theme, cx)
-                                                    .into_any_element()
-                                            })
-                                            .collect()
-                                    })
-                                    .unwrap_or_default()
+                                self.feeds_by_folder.get(&folder_id).map_or_default(|indices| {
+                                    indices
+                                        .iter()
+                                        .filter_map(|&idx| self.feeds.get(idx))
+                                        .map(|feed| {
+                                            self.render_sidebar_feed_row(feed, theme, cx)
+                                                .into_any_element()
+                                        })
+                                        .collect()
+                                })
                             } else {
                                 Vec::new()
                             };
@@ -256,7 +227,7 @@ impl ValsRssApp {
                                                             "icons/folder.svg"
                                                         })
                                                         .size(px(14.0))
-                                                        .text_color(theme.accent_cyan)
+                                                        .text_color(theme.accent)
                                                         .flex_shrink_0(),
                                                 )
                                                 .child(
@@ -314,7 +285,7 @@ impl ValsRssApp {
                                                                         .size(px(12.0))
                                                                         .text_color(theme.text_muted),
                                                                 )
-                                                                .child(self.tooltip_probe(
+                                                                .child(Self::tooltip_probe(
                                                                     SharedString::from(format!(
                                                                         "fld-add-{folder_id}"
                                                                     )),
@@ -352,7 +323,7 @@ impl ValsRssApp {
                                                                         .size(px(11.0))
                                                                         .text_color(theme.text_muted),
                                                                 )
-                                                                .child(self.tooltip_probe(
+                                                                .child(Self::tooltip_probe(
                                                                     SharedString::from(format!(
                                                                         "fld-ren-{folder_id}"
                                                                     )),
@@ -389,7 +360,7 @@ impl ValsRssApp {
                                                                         .size(px(11.0))
                                                                         .text_color(theme.danger),
                                                                 )
-                                                                .child(self.tooltip_probe(
+                                                                .child(Self::tooltip_probe(
                                                                     SharedString::from(format!(
                                                                         "fld-del-{folder_id}"
                                                                     )),
@@ -498,10 +469,10 @@ impl ValsRssApp {
                     )
                     .child({
                         let refresh_tooltip = if is_fetching {
-                            if !self.fetching_message.is_empty() {
-                                SharedString::from(self.fetching_message.clone())
-                            } else {
+                            if self.fetching_message.is_empty() {
                                 SharedString::from(tr(lang, "refreshing"))
+                            } else {
+                                SharedString::from(self.fetching_message.clone())
                             }
                         } else {
                             SharedString::from(tr(lang, "refresh"))
@@ -533,7 +504,7 @@ impl ValsRssApp {
                                     .size(px(15.0))
                                     .text_color(theme.refresh_text),
                             )
-                            .child(self.tooltip_probe(
+                            .child(Self::tooltip_probe(
                                 "sidebar-refresh-btn",
                                 refresh_tooltip,
                                 TooltipPlacement::TopRight,
@@ -546,7 +517,7 @@ impl ValsRssApp {
     fn render_sidebar_feed_row(
         &self,
         feed: &Feed,
-        theme: Theme,
+        theme: &'static Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let feed_id = feed.id;
@@ -604,7 +575,7 @@ impl ValsRssApp {
                                 None => svg()
                                     .path("icons/rss.svg")
                                     .size(px(13.0))
-                                    .text_color(theme.accent_cyan)
+                                    .text_color(theme.accent)
                                     .into_any_element(),
                             }),
                     )

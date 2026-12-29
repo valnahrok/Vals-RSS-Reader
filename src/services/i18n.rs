@@ -57,6 +57,7 @@ pub fn cleanup_label(lang: Language, cleanup: CleanupInterval) -> &'static str {
     }
 }
 
+#[allow(clippy::match_same_arms)]
 fn tr_de(key: &'static str) -> &'static str {
     match key {
         "all_articles" => "Alle Feeds",
@@ -178,6 +179,7 @@ fn tr_de(key: &'static str) -> &'static str {
     }
 }
 
+#[allow(clippy::match_same_arms)]
 fn tr_en(key: &'static str) -> &'static str {
     match key {
         "all_articles" => "All Feeds",

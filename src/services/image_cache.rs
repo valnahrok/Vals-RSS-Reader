@@ -13,6 +13,8 @@ use reqwest::Client;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, USER_AGENT};
 use tokio::sync::Semaphore;
 
+use crate::services::fetcher::is_safe_http_url;
+
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION: u32 = 1600;
 const MAX_CONCURRENT_FETCHES: usize = 10;
@@ -114,10 +116,10 @@ impl ImageCache {
 
     #[inline]
     pub fn url_hash(url: &str) -> u64 {
-        let mut hash: u64 = 0xcbf29ce484222325;
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for b in url.as_bytes() {
-            hash ^= *b as u64;
-            hash = hash.wrapping_mul(0x100000001b3);
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
         }
         hash
     }
@@ -155,33 +157,32 @@ impl ImageCache {
                 };
                 self.insert_resolved(hash, entry.clone());
                 return ImageState::Ready(entry);
-            } else {
-                // Re-check disk_index in case background migration swapped `.jpg`/`.png` -> `.webp`
-                let current_path = self.disk_index.lock().get(&hash).cloned();
-                if let Some(updated_path) = current_path.filter(|p| p != &path)
-                    && let Ok((width, height)) = image::image_dimensions(&updated_path)
-                    && width > 4
-                    && height > 4
-                {
-                    let entry = CachedImage {
-                        path: updated_path,
-                        width,
-                        height,
-                    };
-                    self.insert_resolved(hash, entry.clone());
-                    return ImageState::Ready(entry);
-                }
-                // Corrupt or missing file on disk: remove from index and treat as failed
-                self.disk_index.lock().remove(&hash);
-                let _ = fs::remove_file(&path);
-                self.mark_failed(hash);
-                return ImageState::Failed;
             }
+            // Re-check disk_index in case background migration swapped `.jpg`/`.png` -> `.webp`
+            let current_path = self.disk_index.lock().get(&hash).cloned();
+            if let Some(updated_path) = current_path.filter(|p| p != &path)
+                && let Ok((width, height)) = image::image_dimensions(&updated_path)
+                && width > 4
+                && height > 4
+            {
+                let entry = CachedImage {
+                    path: updated_path,
+                    width,
+                    height,
+                };
+                self.insert_resolved(hash, entry.clone());
+                return ImageState::Ready(entry);
+            }
+            // Corrupt or missing file on disk: remove from index and treat as failed
+            self.disk_index.lock().remove(&hash);
+            let _ = fs::remove_file(&path);
+            self.mark_failed(hash);
+            return ImageState::Failed;
         }
         ImageState::Loading
     }
 
-    /// Lock-light, zero-disk-I/O path lookup for fixed-size thumbnails (Article List, YouTube cards).
+    /// Lock-light, zero-disk-I/O path lookup for fixed-size thumbnails (Article List, `YouTube` cards).
     /// Unlike `get_state()`, this never opens files to read image dimensions on the UI thread.
     pub fn get_cached_path(&self, url: &str) -> Option<PathBuf> {
         let hash = Self::url_hash(url);
@@ -279,20 +280,21 @@ impl ImageCache {
             return None;
         }
 
-        match result {
-            Some(entry) => {
-                self.disk_index.lock().insert(hash, entry.path.clone());
-                self.insert_resolved(hash, entry.clone());
-                Some(entry)
-            }
-            None => {
-                self.mark_failed(hash);
-                None
-            }
+        if let Some(entry) = result {
+            self.disk_index.lock().insert(hash, entry.path.clone());
+            self.insert_resolved(hash, entry.clone());
+            Some(entry)
+        } else {
+            self.mark_failed(hash);
+            None
         }
     }
 
     async fn fetch_inner(&self, url: &str, hash: u64) -> Option<CachedImage> {
+        if !is_safe_http_url(url) {
+            return None;
+        }
+
         let mut resp = self
             .client
             .get(url)
@@ -334,8 +336,7 @@ impl ImageCache {
         // Stream response chunks with a strict byte ceiling (prevents OOM without Content-Length)
         let cap = resp
             .content_length()
-            .map(|l| (l as usize).min(MAX_IMAGE_BYTES))
-            .unwrap_or(64 * 1024);
+            .map_or(64 * 1024, |l| (l as usize).min(MAX_IMAGE_BYTES));
         let mut bytes = Vec::with_capacity(cap);
         while let Some(chunk) = resp.chunk().await.ok()? {
             if bytes.len().saturating_add(chunk.len()) > MAX_IMAGE_BYTES {
@@ -376,10 +377,7 @@ impl ImageCache {
     fn cleanup_alternate_extensions(&self, hash: u64, keep_ext: &str) {
         for other_ext in CACHE_EXTENSIONS {
             if other_ext != keep_ext {
-                let other_path = self.path_for_ext(hash, other_ext);
-                if other_path.exists() {
-                    let _ = fs::remove_file(other_path);
-                }
+                let _ = fs::remove_file(self.path_for_ext(hash, other_ext));
             }
         }
     }
@@ -421,10 +419,7 @@ impl ImageCache {
         for hash in hashes {
             for ext in CACHE_EXTENSIONS {
                 let candidate = self.path_for_ext(*hash, ext);
-                if already_tried.insert(candidate.clone())
-                    && candidate.exists()
-                    && fs::remove_file(&candidate).is_ok()
-                {
+                if already_tried.insert(candidate.clone()) && fs::remove_file(&candidate).is_ok() {
                     deleted += 1;
                 }
             }
@@ -585,9 +580,7 @@ fn is_animated_gif(bytes: &[u8]) -> bool {
 }
 
 fn is_animated_webp(bytes: &[u8]) -> bool {
-    WebPDecoder::new(Cursor::new(bytes))
-        .map(|d| d.is_animated())
-        .unwrap_or(false)
+    WebPDecoder::new(Cursor::new(bytes)).is_ok_and(|d| d.is_animated())
 }
 
 fn encode_dynamic_image_to_webp(img: DynamicImage) -> Option<EncodedCacheImage> {

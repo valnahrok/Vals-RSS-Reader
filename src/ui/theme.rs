@@ -1,152 +1,10 @@
-use gpui::{
-    App, Bounds, DispatchPhase, Element, ElementId, Entity, GlobalElementId, Hitbox,
-    HitboxBehavior, Hsla, InspectorElementId, LayoutId, MouseDownEvent, MouseMoveEvent, Pixels,
-    Position, Rgba, SharedString, Style, Window, px, rgba,
-};
+#![allow(clippy::unreadable_literal)]
+
+use std::sync::LazyLock;
+
+use gpui::{Hsla, Rgba, rgba};
 
 use crate::models::ThemeMode;
-use crate::ui::app::ValsRssApp;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TooltipPlacement {
-    /// Aligned cleanly below the icon (right edge flush with icon, snapped inside window).
-    BottomRight,
-    /// Aligned cleanly above the icon (for bottom-bar controls like the Settings gear).
-    TopRight,
-}
-
-#[derive(Debug, Clone)]
-pub struct ActiveTooltip {
-    pub id: SharedString,
-    pub text: SharedString,
-    pub bounds: Bounds<Pixels>,
-    pub placement: TooltipPlacement,
-}
-
-/// Invisible zero-layout probe placed inside a `.relative()` icon button to capture its exact
-/// screen `Bounds<Pixels>` and drive root-level, element-anchored tooltips (never covering icons).
-pub struct TooltipProbe {
-    id: SharedString,
-    text: SharedString,
-    placement: TooltipPlacement,
-    app: Entity<ValsRssApp>,
-}
-
-impl TooltipProbe {
-    pub fn new(
-        id: impl Into<SharedString>,
-        text: impl Into<SharedString>,
-        placement: TooltipPlacement,
-        app: Entity<ValsRssApp>,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            text: text.into(),
-            placement,
-            app,
-        }
-    }
-}
-
-impl Element for TooltipProbe {
-    type RequestLayoutState = ();
-    type PrepaintState = Hitbox;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        let mut style = Style {
-            position: Position::Absolute,
-            ..Default::default()
-        };
-        style.inset.top = px(0.0).into();
-        style.inset.right = px(0.0).into();
-        style.inset.bottom = px(0.0).into();
-        style.inset.left = px(0.0).into();
-        let layout_id = window.request_layout(style, [], cx);
-        (layout_id, ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        window: &mut Window,
-        _cx: &mut App,
-    ) -> Self::PrepaintState {
-        window.insert_hitbox(bounds, HitboxBehavior::Normal)
-    }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        hitbox: &mut Self::PrepaintState,
-        window: &mut Window,
-        _cx: &mut App,
-    ) {
-        let move_hitbox = hitbox.clone();
-        let id = self.id.clone();
-        let text = self.text.clone();
-        let placement = self.placement;
-        let app = self.app.clone();
-
-        window.on_mouse_event(move |_event: &MouseMoveEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble {
-                return;
-            }
-            let hovered = move_hitbox.is_hovered(window);
-            let (is_current, bounds_changed) = {
-                let state = app.read(cx);
-                (
-                    state.is_tooltip_hovered(&id),
-                    state.tooltip_bounds_changed(&id, bounds),
-                )
-            };
-            if hovered {
-                if !is_current || bounds_changed {
-                    app.update(cx, |this, cx| {
-                        this.on_tooltip_hover_enter(&id, &text, bounds, placement, cx);
-                    });
-                }
-            } else if is_current {
-                app.update(cx, |this, cx| {
-                    this.on_tooltip_hover_leave(&id, cx);
-                });
-            }
-        });
-
-        let down_hitbox = hitbox.clone();
-        let down_id = self.id.clone();
-        let down_app = self.app.clone();
-        window.on_mouse_event(move |_event: &MouseDownEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble {
-                return;
-            }
-            if down_hitbox.is_hovered(window) && down_app.read(cx).is_tooltip_hovered(&down_id) {
-                down_app.update(cx, |this, cx| {
-                    this.on_tooltip_hover_leave(&down_id, cx);
-                });
-            }
-        });
-    }
-}
 
 /// Helper to construct an opaque color from 24-bit RGB hex (e.g. `0x080a0f`).
 #[inline]
@@ -173,6 +31,8 @@ pub fn hexa(rgb: u32, alpha: f32) -> Hsla {
 }
 
 /// Complete color palette for the Light Classic, Sepia Warm, Dark Slate, and Dark Warm themes.
+/// Stored statically via `Theme::for_mode` so UI components pass an 8-byte `&'static Theme`
+/// pointer rather than copying ~950 bytes per render call.
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     // Core surfaces
@@ -185,14 +45,22 @@ pub struct Theme {
     pub border_card_active: Hsla,
     pub bg_input: Hsla,
     pub border_glass: Hsla,
+    pub header_tint: Hsla,
+    pub drawer_tint: Hsla,
 
     // Accents
-    pub accent_cyan: Hsla,
+    pub accent: Hsla,
     pub star_gold: Hsla,
     pub star_hover_bg: Hsla,
     pub danger: Hsla,
     pub danger_bg: Hsla,
     pub danger_border: Hsla,
+    pub danger_hover_bg: Hsla,
+    pub danger_hover_border: Hsla,
+
+    // Preview swatch for theme cards
+    pub preview_bg: Hsla,
+    pub preview_border: Hsla,
 
     // Typography
     pub text_main: Hsla,
@@ -210,7 +78,7 @@ pub struct Theme {
     pub active_badge_text: Hsla,
     pub sidebar_footer_bg: Hsla,
 
-    // Refresh & Add Feed buttons
+    // Refresh & primary action buttons
     pub refresh_bg: Hsla,
     pub refresh_hover_bg: Hsla,
     pub refresh_border: Hsla,
@@ -222,7 +90,7 @@ pub struct Theme {
     pub add_feed_text: Hsla,
     pub add_feed_hover_text: Hsla,
 
-    // Tabs (Article list + Settings modal)
+    // Tabs (Article list + Settings view)
     pub tabs_bg: Hsla,
     pub tab_active_bg: Hsla,
     pub tab_active_border: Hsla,
@@ -252,18 +120,25 @@ pub struct Theme {
     pub scrollbar_thumb_active: Hsla,
 }
 
+static THEME_LIGHT: LazyLock<Theme> = LazyLock::new(Theme::light);
+static THEME_SEPIA: LazyLock<Theme> = LazyLock::new(Theme::sepia);
+static THEME_DARK_SLATE: LazyLock<Theme> = LazyLock::new(Theme::dark_slate);
+static THEME_DARK_WARM: LazyLock<Theme> = LazyLock::new(Theme::dark_warm);
+
 impl Theme {
-    pub fn from_mode(mode: ThemeMode) -> Self {
+    /// Returns a static reference to the precomputed palette for `mode` (zero per-frame work).
+    #[inline]
+    pub fn for_mode(mode: ThemeMode) -> &'static Self {
         match mode {
-            ThemeMode::Light => Self::light(),
-            ThemeMode::Sepia => Self::sepia(),
-            ThemeMode::DarkSlate => Self::dark_slate(),
-            ThemeMode::DarkWarm => Self::dark_warm(),
+            ThemeMode::Light => &THEME_LIGHT,
+            ThemeMode::Sepia => &THEME_SEPIA,
+            ThemeMode::DarkSlate => &THEME_DARK_SLATE,
+            ThemeMode::DarkWarm => &THEME_DARK_WARM,
         }
     }
 
     /// Warm charcoal-espresso night-reader theme with gentle amber-gold accents and zero blue glare.
-    pub fn dark_warm() -> Self {
+    fn dark_warm() -> Self {
         Self {
             bg_dark: hex(0x171412),
             bg_sidebar: hex(0x110f0d),
@@ -274,13 +149,20 @@ impl Theme {
             border_card_active: hex(0xd99b4e),
             bg_input: hex(0x1c1815),
             border_glass: hexa(0xf5e6d3, 0.085),
+            header_tint: hexa(0x000000, 0.06),
+            drawer_tint: hexa(0x000000, 0.14),
 
-            accent_cyan: hex(0xd99b4e),
+            accent: hex(0xd99b4e),
             star_gold: hex(0xeab308),
             star_hover_bg: hexa(0xeab308, 0.28),
             danger: hex(0xe05246),
             danger_bg: hexa(0xe05246, 0.14),
             danger_border: hexa(0xe05246, 0.35),
+            danger_hover_bg: hex(0xff5e5e),
+            danger_hover_border: hex(0xff6b6b),
+
+            preview_bg: hex(0x171412),
+            preview_border: hex(0xd99b4e),
 
             text_main: hex(0xede6dc),
             text_muted: hex(0xa3978a),
@@ -334,7 +216,7 @@ impl Theme {
         }
     }
 
-    pub fn light() -> Self {
+    fn light() -> Self {
         Self {
             bg_dark: hex(0xf8fafc),
             bg_sidebar: hex(0xffffff),
@@ -345,13 +227,20 @@ impl Theme {
             border_card_active: hex(0x0ea5e9),
             bg_input: hex(0xf1f5f9),
             border_glass: hexa(0x000000, 0.10),
+            header_tint: hexa(0x000000, 0.06),
+            drawer_tint: hexa(0x000000, 0.14),
 
-            accent_cyan: hex(0x0284c7),
+            accent: hex(0x0284c7),
             star_gold: hex(0xeab308),
             star_hover_bg: hexa(0xeab308, 0.26),
             danger: hex(0xef4444),
             danger_bg: hexa(0xef4444, 0.10),
             danger_border: hexa(0xef4444, 0.30),
+            danger_hover_bg: hex(0xff5e5e),
+            danger_hover_border: hex(0xff6b6b),
+
+            preview_bg: hex(0xffffff),
+            preview_border: hexa(0x000000, 0.20),
 
             text_main: hex(0x0f172a),
             text_muted: hex(0x475569),
@@ -405,7 +294,7 @@ impl Theme {
         }
     }
 
-    pub fn dark_slate() -> Self {
+    fn dark_slate() -> Self {
         Self {
             bg_dark: hex(0x202024),
             bg_sidebar: hex(0x16161a),
@@ -416,13 +305,20 @@ impl Theme {
             border_card_active: hex(0x0ea5e9),
             bg_input: hex(0x1a1a1f),
             border_glass: hex(0x2a2a2f),
+            header_tint: hexa(0x000000, 0.06),
+            drawer_tint: hexa(0x000000, 0.14),
 
-            accent_cyan: hex(0x38bdf8),
+            accent: hex(0x38bdf8),
             star_gold: hex(0xffd214),
             star_hover_bg: hexa(0xffd214, 0.30),
             danger: hex(0xef4444),
             danger_bg: hexa(0xef4444, 0.14),
             danger_border: hexa(0xef4444, 0.35),
+            danger_hover_bg: hex(0xff5e5e),
+            danger_hover_border: hex(0xff6b6b),
+
+            preview_bg: hex(0x202024),
+            preview_border: hex(0x0ea5e9),
 
             text_main: hex(0xe4e4eb),
             text_muted: hex(0xa0a0a5),
@@ -476,7 +372,7 @@ impl Theme {
         }
     }
 
-    pub fn sepia() -> Self {
+    fn sepia() -> Self {
         Self {
             bg_dark: hex(0xf5eedc),
             bg_sidebar: hex(0xece2ca),
@@ -487,13 +383,20 @@ impl Theme {
             border_card_active: hex(0xb45309),
             bg_input: hex(0xebe1c9),
             border_glass: hexa(0x5c4024, 0.14),
+            header_tint: hexa(0x000000, 0.06),
+            drawer_tint: hexa(0x000000, 0.14),
 
-            accent_cyan: hex(0xb45309),
+            accent: hex(0xb45309),
             star_gold: hex(0xca8a04),
             star_hover_bg: hexa(0xca8a04, 0.24),
             danger: hex(0xc23b2b),
             danger_bg: hexa(0xc23b2b, 0.10),
             danger_border: hexa(0xc23b2b, 0.30),
+            danger_hover_bg: hex(0xff5e5e),
+            danger_hover_border: hex(0xff6b6b),
+
+            preview_bg: hex(0xf5eedc),
+            preview_border: hex(0xb45309),
 
             text_main: hex(0x2c2218),
             text_muted: hex(0x61513e),
@@ -547,4 +450,3 @@ impl Theme {
         }
     }
 }
-

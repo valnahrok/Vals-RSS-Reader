@@ -33,11 +33,15 @@ pub struct ScrollbarState(Arc<Mutex<ScrollbarInner>>);
 pub struct VerticalScrollbar {
     handle: ScrollHandle,
     state: ScrollbarState,
-    theme: Theme,
+    theme: &'static Theme,
 }
 
 impl VerticalScrollbar {
-    pub fn for_scroll_handle(handle: &ScrollHandle, state: &ScrollbarState, theme: Theme) -> Self {
+    pub fn for_scroll_handle(
+        handle: &ScrollHandle,
+        state: &ScrollbarState,
+        theme: &'static Theme,
+    ) -> Self {
         Self {
             handle: handle.clone(),
             state: state.clone(),
@@ -48,7 +52,7 @@ impl VerticalScrollbar {
     pub fn for_uniform_list(
         handle: &UniformListScrollHandle,
         state: &ScrollbarState,
-        theme: Theme,
+        theme: &'static Theme,
     ) -> Self {
         Self {
             handle: handle.0.borrow().base_handle.clone(),

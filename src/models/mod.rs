@@ -61,8 +61,8 @@ impl ThemeMode {
         match s.trim().to_lowercase().as_str() {
             "hell" | "light" => Self::Light,
             "sepia" => Self::Sepia,
-            "blau" | "slate" | "dark_slate" => Self::DarkSlate,
             "dunkel_warm" | "dark_warm" | "espresso" | "warm" | "dunkel" => Self::DarkWarm,
+            // "blau" | "slate" | "dark_slate" and any unknown legacy value default to DarkSlate
             _ => Self::DarkSlate,
         }
     }
@@ -96,6 +96,46 @@ impl Language {
         match self {
             Self::De => "de",
             Self::En => "en",
+        }
+    }
+
+    /// Maps a Windows `LANGID` (`GetUserDefaultUILanguage`) to a supported app language:
+    /// German locales (`PRIMARYLANGID == 0x07`, e.g. `de-DE`, `de-AT`, `de-CH`) map to German,
+    /// while English and all other locales default to English.
+    pub fn from_windows_lang_id(lang_id: u16) -> Self {
+        const LANG_GERMAN: u16 = 0x07;
+        if (lang_id & 0x03ff) == LANG_GERMAN {
+            Self::De
+        } else {
+            Self::En
+        }
+    }
+
+    /// Detects the operating system's current UI language for first-launch defaults.
+    pub fn detect_system() -> Self {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+            let lang_id = unsafe { GetUserDefaultUILanguage() };
+            Self::from_windows_lang_id(lang_id)
+        }
+        #[cfg(not(windows))]
+        {
+            for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+                if let Ok(val) = std::env::var(var) {
+                    let trimmed = val.trim();
+                    if !trimmed.is_empty() {
+                        if trimmed
+                            .get(..2)
+                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("de"))
+                        {
+                            return Self::De;
+                        }
+                        return Self::En;
+                    }
+                }
+            }
+            Self::En
         }
     }
 }
@@ -205,7 +245,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::DarkSlate,
-            language: Language::De,
+            language: Language::detect_system(),
             update_interval: UpdateInterval::Manual,
             auto_mark_read: true,
             cleanup_interval: CleanupInterval::Never,
@@ -239,5 +279,22 @@ pub enum SidebarFilter {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GlobalCounts {
     pub unread: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_windows_lang_id_detection() {
+        // German locales (de-DE, de-CH, de-AT) -> De
+        assert_eq!(Language::from_windows_lang_id(0x0407), Language::De);
+        assert_eq!(Language::from_windows_lang_id(0x0807), Language::De);
+        assert_eq!(Language::from_windows_lang_id(0x0c07), Language::De);
+        // English & international locales (en-US, en-GB, fr-FR) -> En
+        assert_eq!(Language::from_windows_lang_id(0x0409), Language::En);
+        assert_eq!(Language::from_windows_lang_id(0x0809), Language::En);
+        assert_eq!(Language::from_windows_lang_id(0x040c), Language::En);
+    }
 }
 

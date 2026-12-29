@@ -1,7 +1,11 @@
 /target
 /dist
+/setup
+/build-dist.ps1
+/build.rs
+/cargo.lock
+/cargo.toml.orig
 **/*.rs.bk
 *.db
 *.db-shm
 *.db-wal
-

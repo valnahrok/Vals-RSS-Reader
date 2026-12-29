@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::models::Language;
 use crate::services::i18n::{tr, tr_fmt};
 
-/// Shared Windows AppUserModelID used for taskbar grouping and native Windows Toast Notifications.
+/// Shared Windows `AppUserModelID` used for taskbar grouping and native Windows Toast Notifications.
 pub const APP_USER_MODEL_ID: &str = "valnahrok.valsrssreader.gpui.1.0";
 
 fn xml_escape(input: &str) -> String {
@@ -26,11 +26,13 @@ fn build_toast_xml(title: &str, body: &str, icon_path: Option<&Path>) -> String 
     let body_esc = xml_escape(body);
     let image_tag = icon_path
         .and_then(|p| p.to_str())
-        .map(|s| {
+        .map_or_else(String::new, |s| {
             let uri = format!("file:///{}", s.replace('\\', "/"));
-            format!(r#"<image placement="appLogoOverride" src="{}"/>"#, xml_escape(&uri))
-        })
-        .unwrap_or_default();
+            format!(
+                r#"<image placement="appLogoOverride" src="{}"/>"#,
+                xml_escape(&uri)
+            )
+        });
 
     format!(
         r#"<toast><visual><binding template="ToastGeneric"><text>{title_esc}</text><text>{body_esc}</text>{image_tag}</binding></visual></toast>"#
@@ -92,8 +94,7 @@ fn send_windows_toast(app_dir: &Path, title: &str, body: &str) {
         let icon_file = app_dir.join("app_icon.png");
         let icon_bytes = app_icon_160_png();
         let needs_write = fs::metadata(&icon_file)
-            .map(|m| m.len() != icon_bytes.len() as u64)
-            .unwrap_or(true);
+            .map_or(true, |m| m.len() != icon_bytes.len() as u64);
         if needs_write {
             let _ = fs::create_dir_all(app_dir);
             let _ = fs::write(&icon_file, icon_bytes);

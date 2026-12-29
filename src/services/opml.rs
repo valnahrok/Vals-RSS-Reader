@@ -8,6 +8,7 @@ use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 
 use crate::db::Database;
+use crate::services::fetcher::is_safe_http_url;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpmlFeed {
@@ -114,21 +115,11 @@ pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
                     in_body = true;
                 } else if in_body && name == "outline" {
                     let (xml_url, html_url, title) = extract_outline_attrs(&e);
-                    if !xml_url.is_empty() {
-                        let current_folder = folder_stack.iter().rev().find_map(|f| f.clone());
-                        items.push(OpmlFeed {
-                            title: if title.is_empty() {
-                                "Unbekannter Feed".to_string()
-                            } else {
-                                title
-                            },
-                            site_url: html_url,
-                            feed_url: xml_url,
-                            folder_name: current_folder,
-                        });
-                        folder_stack.push(None);
-                    } else {
+                    if xml_url.is_empty() {
                         folder_stack.push(if title.is_empty() { None } else { Some(title) });
+                    } else {
+                        push_opml_feed(&mut items, &folder_stack, xml_url, html_url, title);
+                        folder_stack.push(None);
                     }
                 }
             }
@@ -137,17 +128,7 @@ pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
                 if in_body && name == "outline" {
                     let (xml_url, html_url, title) = extract_outline_attrs(&e);
                     if !xml_url.is_empty() {
-                        let current_folder = folder_stack.iter().rev().find_map(|f| f.clone());
-                        items.push(OpmlFeed {
-                            title: if title.is_empty() {
-                                "Unbekannter Feed".to_string()
-                            } else {
-                                title
-                            },
-                            site_url: html_url,
-                            feed_url: xml_url,
-                            folder_name: current_folder,
-                        });
+                        push_opml_feed(&mut items, &folder_stack, xml_url, html_url, title);
                     }
                 }
             }
@@ -168,6 +149,34 @@ pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
     Ok(items)
 }
 
+fn push_opml_feed(
+    items: &mut Vec<OpmlFeed>,
+    folder_stack: &[Option<String>],
+    xml_url: String,
+    html_url: String,
+    title: String,
+) {
+    if !is_safe_http_url(&xml_url) {
+        return;
+    }
+    let current_folder = folder_stack.iter().rev().find_map(Option::clone);
+    let safe_site_url = if is_safe_http_url(&html_url) {
+        html_url
+    } else {
+        String::new()
+    };
+    items.push(OpmlFeed {
+        title: if title.is_empty() {
+            "Unbekannter Feed".to_string()
+        } else {
+            title
+        },
+        site_url: safe_site_url,
+        feed_url: xml_url,
+        folder_name: current_folder,
+    });
+}
+
 fn extract_outline_attrs(e: &BytesStart<'_>) -> (String, String, String) {
     let mut xml_url = String::new();
     let mut html_url = String::new();
@@ -178,8 +187,7 @@ fn extract_outline_attrs(e: &BytesStart<'_>) -> (String, String, String) {
         let key = String::from_utf8_lossy(attr.key.as_ref()).to_lowercase();
         let val = attr
             .unescape_value()
-            .map(|v| v.trim().to_string())
-            .unwrap_or_default();
+            .map_or_default(|v| v.trim().to_string());
         if val.is_empty() {
             continue;
         }
@@ -192,7 +200,7 @@ fn extract_outline_attrs(e: &BytesStart<'_>) -> (String, String, String) {
         }
     }
 
-    let final_title = if !title.is_empty() { title } else { text };
+    let final_title = if title.is_empty() { text } else { title };
     (xml_url, html_url, final_title)
 }
 
@@ -201,15 +209,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_opml_parse() {
+    fn test_opml_parse_and_scheme_filtering() {
         let xml = r#"<?xml version="1.0" encoding="utf-8"?>
         <opml version="2.0">
           <head><title>Test</title></head>
           <body>
             <outline text="Tech" title="Tech">
               <outline type="rss" text="Rust" title="Rust" xmlUrl="https://blog.rust-lang.org/feed.xml" htmlUrl="https://blog.rust-lang.org"/>
+              <outline type="rss" text="Bad" xmlUrl="file:///etc/passwd"/>
             </outline>
-            <outline type="rss" text="News" xmlUrl="https://example.com/rss"/>
+            <outline type="rss" text="News" xmlUrl="https://example.com/rss" htmlUrl="javascript:alert(1)"/>
           </body>
         </opml>"#;
 
@@ -218,6 +227,7 @@ mod tests {
         assert_eq!(feeds[0].title, "Rust");
         assert_eq!(feeds[0].folder_name.as_deref(), Some("Tech"));
         assert_eq!(feeds[1].title, "News");
+        assert_eq!(feeds[1].site_url, "");
         assert_eq!(feeds[1].folder_name, None);
     }
 }

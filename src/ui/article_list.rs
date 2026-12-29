@@ -16,8 +16,50 @@ use crate::ui::theme::Theme;
 const ARTICLE_ROW_HEIGHT: f32 = 110.0;
 const ARTICLE_CARD_HEIGHT: f32 = 102.0;
 
+fn render_tab_button(
+    id: &'static str,
+    label: &'static str,
+    tab: ArticleTabFilter,
+    active: bool,
+    theme: &'static Theme,
+    cx: &mut Context<ValsRssApp>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex_1()
+        .h_full()
+        .px(px(6.0))
+        .rounded(px(6.0))
+        .border_1()
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(active, |el| {
+            el.bg(theme.tab_active_bg)
+                .border_color(theme.tab_active_border)
+                .text_color(theme.tab_active_text)
+        })
+        .when(!active, |el| {
+            el.border_color(gpui::transparent_black())
+                .text_color(theme.text_muted)
+                .hover(|h| h.text_color(theme.text_main))
+        })
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.focus_handle.focus(window, cx);
+            this.set_tab_filter(tab, cx);
+        }))
+        .child(label)
+}
+
 impl ValsRssApp {
-    pub fn render_article_list(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_article_list(
+        &self,
+        theme: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let lang = self.settings.language;
         let active_tab = self.tab_filter;
         let now_ts = chrono::Utc::now().timestamp();
@@ -57,7 +99,7 @@ impl ValsRssApp {
                             .flex()
                             .items_center()
                             .gap(px(2.0))
-                            .child(self.render_tab_button(
+                            .child(render_tab_button(
                                 "tab-all",
                                 tr(lang, "tab_all"),
                                 ArticleTabFilter::All,
@@ -65,7 +107,7 @@ impl ValsRssApp {
                                 theme,
                                 cx,
                             ))
-                            .child(self.render_tab_button(
+                            .child(render_tab_button(
                                 "tab-unread",
                                 tr(lang, "tab_unread"),
                                 ArticleTabFilter::Unread,
@@ -73,7 +115,7 @@ impl ValsRssApp {
                                 theme,
                                 cx,
                             ))
-                            .child(self.render_tab_button(
+                            .child(render_tab_button(
                                 "tab-starred",
                                 tr(lang, "tab_starred"),
                                 ArticleTabFilter::Starred,
@@ -141,7 +183,7 @@ impl ValsRssApp {
     fn render_article_list_item(
         &self,
         idx: usize,
-        theme: Theme,
+        theme: &'static Theme,
         now_ts: i64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -253,7 +295,7 @@ impl ValsRssApp {
                                             div()
                                                 .size(px(7.0))
                                                 .rounded_full()
-                                                .bg(theme.accent_cyan)
+                                                .bg(theme.accent)
                                                 .flex_shrink_0(),
                                         )
                                     })
@@ -270,7 +312,7 @@ impl ValsRssApp {
                                         div()
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme.accent_cyan)
+                                            .text_color(theme.accent)
                                             .truncate()
                                             .child(feed_title),
                                     )
@@ -347,45 +389,6 @@ impl ValsRssApp {
                     }),
             )
             .into_any_element()
-    }
-
-    fn render_tab_button(
-        &self,
-        id: &'static str,
-        label: &'static str,
-        tab: ArticleTabFilter,
-        active: bool,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        div()
-            .id(id)
-            .flex_1()
-            .h_full()
-            .px(px(6.0))
-            .rounded(px(6.0))
-            .border_1()
-            .cursor_pointer()
-            .text_size(px(12.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(active, |el| {
-                el.bg(theme.tab_active_bg)
-                    .border_color(theme.tab_active_border)
-                    .text_color(theme.tab_active_text)
-            })
-            .when(!active, |el| {
-                el.border_color(gpui::transparent_black())
-                    .text_color(theme.text_muted)
-                    .hover(|h| h.text_color(theme.text_main))
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.focus_handle.focus(window, cx);
-                this.set_tab_filter(tab, cx);
-            }))
-            .child(label)
     }
 }
 
