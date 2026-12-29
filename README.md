@@ -35,17 +35,20 @@
 ## 🚀 Key Features
 
 ### 📰 Clean 3-Column Reading Experience
+
 - **GPU-Accelerated Native UI ([GPUI](https://www.gpui.rs/))**: Crisp typography (`Inter`), resizable 3-column layout (Sidebar, Virtualized Article List, Reader), custom overlay scrollbars, element-anchored tooltips, and persisted window & column geometry.
 - **4 Handcrafted Themes**: Switch live between **Light (Classic)**, **Sepia (Warm)**, **Dark (Slate)**, and **Dark (Warm)** — carefully tuned for eye comfort during day and night reading.
 - **Smart HTML & Image Rendering**: Renders headings, formatted inline text, code blocks, quotes, tables, and clickable links natively. Low-resolution teaser thumbnails are automatically filtered out of the reader pane so articles never show blurry upscaled images.
 - **YouTube Feed Support**: Subscribe directly to YouTube channel RSS feeds — video entries automatically render as clean preview cards that open straight in your browser.
 
 ### 📂 OPML 2.0 & Database Portability
+
 - **Full OPML 2.0 Import & Export**: Effortlessly migrate your subscriptions (including nested folder hierarchies) to or from any other RSS reader.
 - **Built-in SQLite Database Management**: View your live database footprint directly in Settings, create clean standalone backups (`Export`), restore an existing database (`Import`), or start fresh (`Delete` with confirmation).
 - **Folder & Feed Organization**: Collapsible folders, live unread counters, automatic favicons, inline feed/folder renaming, quick folder assignment, and quick feed search (`Ctrl+F`).
 
 ### ⚡ Fast, Lean & Windows-Native
+
 - **Concurrent Async Syncing**: Fetches up to 16 feeds in parallel via `tokio` + `reqwest` (`rustls-tls`, `gzip`/`deflate`/`brotli`) using HTTP `ETag` and `If-Modified-Since` (`304 Not Modified`) caching to avoid unnecessary network traffic and disk writes.
 - **Space-Saving WebP Image Cache**: Automatically compresses and downscales cached thumbnails/article images to WebP, with instant cleanup when feeds or articles are removed.
 - **Background Refresh & Auto-Cleanup**: Flexible refresh intervals (`Manual`, `15 min`, `30 min`, `1 hr`, `3 hr`) and automatic cleanup of old articles (`3 days`, `1 week`, `2 weeks`, `1 month`, or `Never`) while always keeping starred favorites safe.
@@ -58,41 +61,18 @@
 
 ## ⌨️ Keyboard Shortcuts
 
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl + F` | Open & focus feed search |
-| `↑` / `↓` | Navigate to previous / next article |
-| `Delete` | Delete currently selected article |
-| `Esc` | Close active dialog, search popover, or settings view |
-
----
-
-## 🛠️ Building from Source
-
-### Prerequisites
-- **Windows 10 / 11** (64-bit)
-- **Rust toolchain** (Edition 2024, MSVC target)
-
-### Commands
-
-```powershell
-# Run in development mode
-cargo run
-
-# Run unit tests
-cargo test
-
-# Build optimized release binary
-cargo build --release
-```
-
-The compiled executable is `vRSS.exe`.
+| Shortcut   | Action                                                |
+| ---------- | ----------------------------------------------------- |
+| `Ctrl + F` | Open & focus feed search                              |
+| `↑` / `↓`  | Navigate to previous / next article                   |
+| `Delete`   | Delete currently selected article                     |
+| `Esc`      | Close active dialog, search popover, or settings view |
 
 ---
 
 ## ❤️ Support
 
-If you enjoy **Val's RSS Reader**, you can support its creator here:
+It was a projekt only for my own, but it turns out nice so anyone wants to give it a try are welcome. If you like the player or have found a use for it, feel free to buy me a coffee to make up for all the headaches I've had arguing with the AI.
 
 [![Support on Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/valnahrok)
 
