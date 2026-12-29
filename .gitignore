@@ -4,7 +4,7 @@
 /build-dist.ps1
 /build.rs
 /Cargo.lock
-/Cargo.toml.orig
+/Cargo.toml
 **/*.rs.bk
 *.db
 *.db-shm
