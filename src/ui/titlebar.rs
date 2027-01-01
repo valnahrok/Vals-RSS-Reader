@@ -39,6 +39,31 @@ fn update_pill_shell(
         })
 }
 
+fn render_update_notes_btn(
+    id: &'static str,
+    label: &'static str,
+    theme: &'static Theme,
+    cx: &mut Context<ValsRssApp>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .px(px(10.0))
+        .py(px(3.5))
+        .rounded_full()
+        .bg(theme.bg_input)
+        .border_1()
+        .border_color(theme.border_glass)
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_main)
+        .cursor_pointer()
+        .hover(|h| h.bg(theme.bg_card_hover).border_color(theme.text_muted))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.open_update_notes_modal(cx);
+        }))
+        .child(label)
+}
+
 fn render_update_action_btn(
     id: &'static str,
     label: &'static str,
@@ -497,22 +522,34 @@ impl ValsRssApp {
                 } else {
                     tr(lang, "update_open_release_btn")
                 };
-                update_pill_shell("update-pill-available", theme.toast_border, 14.0, 6.0, 10.0, theme)
+                update_pill_shell("update-pill-available", theme.toast_border, 14.0, 6.0, 8.0, theme)
                     .child(
                         svg()
-                            .path("icons/download.svg")
+                            .path("icons/sparkles.svg")
                             .size(px(14.0))
                             .text_color(theme.accent)
                             .flex_shrink_0(),
                     )
                     .child(
                         div()
+                            .id("update-pill-open-notes")
+                            .cursor_pointer()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text_main)
                             .whitespace_nowrap()
+                            .hover(|h| h.text_color(theme.accent))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_update_notes_modal(cx);
+                            }))
                             .child(tr_fmt(lang, "update_available", &info.version)),
                     )
+                    .child(render_update_notes_btn(
+                        "update-pill-notes-btn",
+                        tr(lang, "update_release_notes_btn"),
+                        theme,
+                        cx,
+                    ))
                     .child(render_update_action_btn(
                         "update-pill-install-btn",
                         btn_label,
@@ -583,16 +620,22 @@ impl ValsRssApp {
                     .into_any_element()
             }
             UpdateStatus::Failed { info, error_key } => {
-                update_pill_shell("update-pill-failed", theme.danger_border, 14.0, 6.0, 10.0, theme)
+                update_pill_shell("update-pill-failed", theme.danger_border, 14.0, 6.0, 8.0, theme)
                     .child(
                         div()
-                            .max_w(px(340.0))
+                            .max_w(px(300.0))
                             .text_size(px(12.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.danger)
                             .truncate()
                             .child(tr(lang, error_key)),
                     )
+                    .child(render_update_notes_btn(
+                        "update-pill-err-notes-btn",
+                        tr(lang, "update_release_notes_btn"),
+                        theme,
+                        cx,
+                    ))
                     .child(render_update_action_btn(
                         "update-pill-retry-btn",
                         tr(lang, "update_retry_btn"),
@@ -630,7 +673,8 @@ impl ValsRssApp {
     /// Renders the animated global toast banner sliding cleanly down below the titlebar.
     pub fn render_toast_overlay(&self, msg: String, theme: &'static Theme) -> impl IntoElement {
         let exiting = self.toast_exiting;
-        let has_update_pill = !matches!(self.update_status, UpdateStatus::Hidden);
+        let has_update_pill =
+            !self.is_update_notes_open && !matches!(self.update_status, UpdateStatus::Hidden);
         let target_y = if has_update_pill { 90.0 } else { 46.0 };
         let anim_id = SharedString::from(format!(
             "toast-anim-{}-{}",

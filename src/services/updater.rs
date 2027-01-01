@@ -30,6 +30,7 @@ pub struct UpdateInfo {
     pub release_url: String,
     pub download_url: Option<String>,
     pub installer_size: u64,
+    pub release_notes: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,15 +236,11 @@ pub fn builtin_current_patchnote() -> CachedReleaseNote {
         published_at: String::new(),
         body: concat!(
             "## Deutsch\n",
-            "- Neuer **Update**-Tab in den Einstellungen (links neben Info) mit Update-Prüfung, Statusbanner und gespeicherter Changelog-Historie\n",
-            "- Kompakte Versions-Pill direkt neben dem App-Namen in der Titelbar\n",
-            "- Neue, kompakte Design-Namen: **Hell**, **Sepia**, **Slate** und **Sepia Dunkel**\n",
-            "- Fehler behoben, bei dem Thumbnails nachrückender Artikel in *Alle Feeds* beim Löschen von oben erst nach einem Filterwechsel geladen wurden\n\n",
+            "- Neuer **Release-Notes**-Button direkt in der Update-Pill sowie ein zentriertes, scrollbares Patchnotes-Modal im Design der App\n",
+            "- Das „Aktuell“-Banner im Update-Tab bleibt nicht mehr dauerhaft nach dem Start stehen, sondern erscheint nur noch nach einer manuellen Prüfung\n\n",
             "## English\n",
-            "- New **Update** tab in Settings (next to About) featuring update checks, inline status banners, and cached changelog history\n",
-            "- Compact version pill right next to the app name in the custom titlebar\n",
-            "- Refined theme names: **Light**, **Sepia**, **Slate**, and **Sepia Dark**\n",
-            "- Fixed thumbnails not loading for newly revealed articles when deleting from the top in *All Feeds* without scrolling"
+            "- Added a **Release Notes** button directly to the Update Pill along with a centered, scrollable patch notes modal styled for all four themes\n",
+            "- Fixed the \"Up to date\" banner in Settings → Update staying visible permanently after startup; it now appears only after a manual update check"
         )
         .to_string(),
     }
@@ -376,11 +373,14 @@ fn select_update_from_release(release: &GitHubRelease, current_version: &str) ->
         None => (None, 0),
     };
 
+    let release_notes = sanitize_release_notes(release.body.clone());
+
     Some(UpdateInfo {
         version,
         release_url,
         download_url,
         installer_size,
+        release_notes,
     })
 }
 
@@ -791,6 +791,7 @@ mod tests {
         let latest = outcome.latest_update.expect("should detect v1.1.0");
         assert_eq!(latest.version, "1.1.0");
         assert_eq!(latest.installer_size, 9_100_000);
+        assert!(latest.release_notes.contains("Fast"));
     }
 
     #[test]

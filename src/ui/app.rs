@@ -140,6 +140,7 @@ pub struct ValsRssApp {
     pub(crate) update_check_state: UpdateCheckState,
     pub(crate) available_update: Option<UpdateInfo>,
     pub(crate) patchnotes: Vec<CachedReleaseNote>,
+    pub is_update_notes_open: bool,
     hovered_tooltip_id: Option<SharedString>,
     active_tooltip: Option<ActiveTooltip>,
     tooltip_delay_task: Option<Task<()>>,
@@ -180,6 +181,8 @@ pub struct ValsRssApp {
     pub viewer_scrollbar: ScrollbarState,
     pub settings_scroll_handle: ScrollHandle,
     pub settings_scrollbar: ScrollbarState,
+    pub update_notes_scroll_handle: ScrollHandle,
+    pub update_notes_scrollbar: ScrollbarState,
 
     // Text inputs
     pub search_input: Entity<TextInput>,
@@ -401,6 +404,7 @@ impl ValsRssApp {
             update_check_state: UpdateCheckState::Idle,
             available_update: None,
             patchnotes: vec![builtin_current_patchnote()],
+            is_update_notes_open: false,
             hovered_tooltip_id: None,
             active_tooltip: None,
             tooltip_delay_task: None,
@@ -432,6 +436,8 @@ impl ValsRssApp {
             viewer_scrollbar: ScrollbarState::default(),
             settings_scroll_handle: ScrollHandle::new(),
             settings_scrollbar: ScrollbarState::default(),
+            update_notes_scroll_handle: ScrollHandle::new(),
+            update_notes_scrollbar: ScrollbarState::default(),
             search_input,
             add_feed_url_input,
             add_feed_title_input,
@@ -572,7 +578,6 @@ impl ValsRssApp {
                         }
                     } else if this.update_check_state == UpdateCheckState::Idle {
                         this.available_update = None;
-                        this.update_check_state = UpdateCheckState::UpToDate;
                     }
                     cx.notify();
                 });
@@ -666,6 +671,42 @@ impl ValsRssApp {
         if !self.is_update_busy() {
             self.update_status = UpdateStatus::Hidden;
             cx.notify();
+        }
+    }
+
+    pub fn open_update_notes_modal(&mut self, cx: &mut Context<Self>) {
+        if self.available_update.is_none()
+            && !matches!(
+                self.update_status,
+                UpdateStatus::Available(_) | UpdateStatus::Failed { .. }
+            )
+        {
+            return;
+        }
+        self.is_search_open = false;
+        self.open_dropdown = None;
+        self.clear_active_tooltip(cx);
+        self.update_notes_scroll_handle
+            .set_offset(gpui::point(px(0.0), px(0.0)));
+        self.is_update_notes_open = true;
+        cx.notify();
+    }
+
+    pub fn close_update_notes_modal(&mut self, cx: &mut Context<Self>) {
+        if !self.is_update_busy() && self.is_update_notes_open {
+            self.is_update_notes_open = false;
+            cx.notify();
+        }
+    }
+
+    pub fn modal_update_info(&self) -> Option<&UpdateInfo> {
+        match &self.update_status {
+            UpdateStatus::Available(info)
+            | UpdateStatus::Downloading { info, .. }
+            | UpdateStatus::Failed { info, .. } => Some(info),
+            UpdateStatus::Hidden | UpdateStatus::Installing { .. } => {
+                self.available_update.as_ref()
+            }
         }
     }
 
@@ -1967,6 +2008,12 @@ impl ValsRssApp {
             let live_autostart = is_autostart_enabled();
             self.autostart_enabled = live_autostart;
             self.autostart_initial = live_autostart;
+            if matches!(
+                self.update_check_state,
+                UpdateCheckState::UpToDate | UpdateCheckState::Error(_)
+            ) {
+                self.update_check_state = UpdateCheckState::Idle;
+            }
         }
         self.open_dropdown = None;
         self.is_search_open = false;
@@ -2245,6 +2292,10 @@ impl ValsRssApp {
         }
 
         if key == "escape" {
+            if self.is_update_notes_open {
+                self.close_update_notes_modal(cx);
+                return;
+            }
             if self.confirm_action.is_some() {
                 self.confirm_action = None;
                 cx.notify();
@@ -2273,7 +2324,8 @@ impl ValsRssApp {
         }
 
         // Ignore navigation shortcuts while any modal is open
-        if self.confirm_action.is_some()
+        if self.is_update_notes_open
+            || self.confirm_action.is_some()
             || self.folder_modal_open
             || self.is_add_feed_open
             || self.is_settings_open
@@ -2466,10 +2518,11 @@ impl Render for ValsRssApp {
             .when(self.is_search_open, |el| {
                 el.child(self.render_search_popover(theme, cx))
             })
-            // Auto-Update Pill (centered directly beneath custom titlebar)
-            .when(!matches!(self.update_status, UpdateStatus::Hidden), |el| {
-                el.child(self.render_update_pill(theme, cx))
-            })
+            // Auto-Update Pill (centered directly beneath custom titlebar; hidden while Release Notes modal is open)
+            .when(
+                !self.is_update_notes_open && !matches!(self.update_status, UpdateStatus::Hidden),
+                |el| el.child(self.render_update_pill(theme, cx)),
+            )
             // Element-Anchored Hover Tooltip Overlay (cleanly below/above icon, never on cursor)
             .when_some(self.active_tooltip.clone(), |el, tip| {
                 el.child(render_tooltip_overlay(tip, theme))

@@ -1717,7 +1717,7 @@ impl ValsRssApp {
     }
 }
 
-fn render_markdown_note_line(line: &str, theme: &'static Theme) -> AnyElement {
+pub(crate) fn render_markdown_note_line(line: &str, theme: &'static Theme) -> AnyElement {
     if let Some(heading) = line
         .strip_prefix("### ")
         .or_else(|| line.strip_prefix("## "))
