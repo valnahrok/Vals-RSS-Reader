@@ -162,6 +162,7 @@ impl ValsRssApp {
                             "article-uniform-list",
                             item_count,
                             cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                                this.prefetch_visible_thumbnails(range.clone());
                                 range
                                     .map(|idx| this.render_article_list_item(idx, theme, now_ts, cx))
                                     .collect()

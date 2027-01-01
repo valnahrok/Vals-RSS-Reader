@@ -31,8 +31,9 @@ use crate::services::image_cache::ImageCache;
 use crate::services::notifications::notify_new_articles;
 use crate::services::opml::{export_to_opml, import_from_opml};
 use crate::services::updater::{
-    UpdateError, UpdateInfo, check_for_update, cleanup_stale_update_installers,
-    download_update_installer, launch_silent_installer,
+    CachedReleaseNote, UpdateError, UpdateInfo, builtin_current_patchnote,
+    cleanup_stale_update_installers, download_update_installer, launch_silent_installer,
+    load_cached_patchnotes, sync_updates_and_patchnotes,
 };
 use crate::ui::scrollbar::ScrollbarState;
 use crate::ui::text_input::{TextInput, TextInputEvent};
@@ -47,6 +48,7 @@ pub enum SettingsTab {
     General,
     Feeds,
     Folders,
+    Update,
     About,
 }
 
@@ -79,6 +81,15 @@ pub enum UpdateStatus {
     Downloading { info: UpdateInfo, progress_pct: u8 },
     Installing { version: String },
     Failed { info: UpdateInfo, error_key: &'static str },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateCheckState {
+    Idle,
+    Checking,
+    UpToDate,
+    UpdateAvailable,
+    Error(&'static str),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -126,7 +137,9 @@ pub struct ValsRssApp {
     pub(crate) toast_seq: u64,
     pub(crate) update_status: UpdateStatus,
     pub(crate) update_pill_seq: u64,
-    pub(crate) is_checking_update: bool,
+    pub(crate) update_check_state: UpdateCheckState,
+    pub(crate) available_update: Option<UpdateInfo>,
+    pub(crate) patchnotes: Vec<CachedReleaseNote>,
     hovered_tooltip_id: Option<SharedString>,
     active_tooltip: Option<ActiveTooltip>,
     tooltip_delay_task: Option<Task<()>>,
@@ -385,7 +398,9 @@ impl ValsRssApp {
             toast_seq: 0,
             update_status: UpdateStatus::Hidden,
             update_pill_seq: 0,
-            is_checking_update: false,
+            update_check_state: UpdateCheckState::Idle,
+            available_update: None,
+            patchnotes: vec![builtin_current_patchnote()],
             hovered_tooltip_id: None,
             active_tooltip: None,
             tooltip_delay_task: None,
@@ -444,18 +459,19 @@ impl ValsRssApp {
     // =========================================================================
 
     fn spawn_startup_tasks(&mut self, cx: &mut Context<Self>) {
-        // 1. Cleanup deleted GUIDs, old articles, stale disk image cache + download missing favicons
+        // 1. Cleanup deleted GUIDs, old articles, stale disk image cache + load cached patchnotes + favicons
         let db = self.db.clone();
         let http = Arc::clone(&self.http);
         let rt = Arc::clone(&self.rt);
         let image_cache = self.image_cache.clone();
         cx.spawn(async move |this, cx| {
-            let (cleaned, downloaded) = rt
+            let (cleaned, downloaded, cached_notes) = rt
                 .spawn(async move {
                     let db_clean = db.clone();
                     let cache_clean = image_cache.clone();
-                    let cleaned = tokio::task::spawn_blocking(move || {
+                    let (cleaned, cached_notes) = tokio::task::spawn_blocking(move || {
                         cleanup_stale_update_installers();
+                        let notes = load_cached_patchnotes(db_clean.app_dir());
                         let _ = db_clean.cleanup_deleted_guids();
                         let deleted = db_clean
                             .settings()
@@ -465,26 +481,34 @@ impl ValsRssApp {
                             .map_or(0, |(count, _)| count);
                         let referenced_hashes = db_clean.get_all_referenced_image_hashes();
                         cache_clean.sync_and_migrate_disk_cache(&referenced_hashes);
-                        deleted
+                        (deleted, notes)
                     })
                     .await
-                    .unwrap_or(0);
+                    .unwrap_or_else(|_| (0, vec![builtin_current_patchnote()]));
                     let downloaded = download_missing_favicons(http, db).await;
-                    (cleaned, downloaded)
+                    (cleaned, downloaded, cached_notes)
                 })
                 .await
-                .unwrap_or((0, 0));
+                .unwrap_or_else(|_| (0, 0, vec![builtin_current_patchnote()]));
 
-            if cleaned > 0 || downloaded > 0 {
-                let _ = this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
+                let mut changed = false;
+                if this.update_check_state == UpdateCheckState::Idle && !cached_notes.is_empty() {
+                    this.patchnotes = cached_notes;
+                    changed = true;
+                }
+                if cleaned > 0 || downloaded > 0 {
                     this.reload_feeds_and_folders();
                     if cleaned > 0 {
                         this.reload_articles_preserving_active(cx);
-                    } else {
-                        cx.notify();
+                        return;
                     }
-                });
-            }
+                    changed = true;
+                }
+                if changed {
+                    cx.notify();
+                }
+            });
         })
         .detach();
 
@@ -516,24 +540,41 @@ impl ValsRssApp {
         })
         .detach();
 
-        // 5. Silent background GitHub Release update check (delayed 3s so startup stays instant)
+        // 5. Silent background GitHub Release update & changelog sync (delayed 3s so startup stays instant)
         let http_update = Arc::clone(&self.http);
         let rt_update = Arc::clone(&self.rt);
+        let app_dir_update = self.db.app_dir().to_path_buf();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(3))
                 .await;
-            let update_opt = rt_update
-                .spawn(async move { check_for_update(&http_update).await.ok().flatten() })
+            let outcome_opt = rt_update
+                .spawn(async move {
+                    sync_updates_and_patchnotes(&http_update, app_dir_update)
+                        .await
+                        .ok()
+                })
                 .await
                 .ok()
                 .flatten();
 
-            if let Some(info) = update_opt {
+            if let Some(outcome) = outcome_opt {
                 let _ = this.update(cx, |this, cx| {
-                    if matches!(this.update_status, UpdateStatus::Hidden) {
-                        this.show_update_available(info, cx);
+                    if !outcome.patchnotes.is_empty() {
+                        this.patchnotes = outcome.patchnotes;
                     }
+                    if let Some(info) = outcome.latest_update {
+                        this.available_update = Some(info.clone());
+                        this.update_check_state = UpdateCheckState::UpdateAvailable;
+                        if matches!(this.update_status, UpdateStatus::Hidden) {
+                            this.show_update_available(info, cx);
+                            return;
+                        }
+                    } else if this.update_check_state == UpdateCheckState::Idle {
+                        this.available_update = None;
+                        this.update_check_state = UpdateCheckState::UpToDate;
+                    }
+                    cx.notify();
                 });
             }
         })
@@ -544,7 +585,11 @@ impl ValsRssApp {
     // Auto-Update Check, Download & Silent Install
     // =========================================================================
 
-    fn is_update_busy(&self) -> bool {
+    pub(crate) fn is_checking_update(&self) -> bool {
+        self.update_check_state == UpdateCheckState::Checking
+    }
+
+    pub(crate) fn is_update_busy(&self) -> bool {
         matches!(
             self.update_status,
             UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
@@ -568,35 +613,48 @@ impl ValsRssApp {
     }
 
     pub fn check_for_updates_manual(&mut self, cx: &mut Context<Self>) {
-        if self.is_checking_update || self.is_update_busy() {
+        if self.is_checking_update() || self.is_update_busy() {
             return;
         }
-        self.is_checking_update = true;
+        self.update_check_state = UpdateCheckState::Checking;
         cx.notify();
 
         let http = Arc::clone(&self.http);
         let rt = Arc::clone(&self.rt);
+        let app_dir = self.db.app_dir().to_path_buf();
 
         cx.spawn(async move |this, cx| {
             let res = rt
-                .spawn(async move { check_for_update(&http).await })
+                .spawn(async move { sync_updates_and_patchnotes(&http, app_dir).await })
                 .await;
 
             let _ = this.update(cx, |this, cx| {
-                this.is_checking_update = false;
-                let lang = this.settings.language;
                 match res {
-                    Ok(Ok(Some(info))) if !this.is_update_busy() => {
-                        this.show_update_available(info, cx);
-                    }
-                    Ok(Ok(_)) => {
-                        this.show_toast(tr(lang, "update_up_to_date"), cx);
+                    Ok(Ok(outcome)) => {
+                        if !outcome.patchnotes.is_empty() {
+                            this.patchnotes = outcome.patchnotes;
+                        }
+                        if let Some(info) = outcome.latest_update {
+                            this.available_update = Some(info.clone());
+                            this.update_check_state = UpdateCheckState::UpdateAvailable;
+                            if !this.is_update_busy() {
+                                this.show_update_available(info, cx);
+                                return;
+                            }
+                        } else {
+                            this.available_update = None;
+                            this.update_check_state = UpdateCheckState::UpToDate;
+                        }
+                        cx.notify();
                     }
                     Ok(Err(err)) => {
-                        this.show_toast(tr(lang, err.i18n_key()), cx);
+                        this.update_check_state = UpdateCheckState::Error(err.i18n_key());
+                        cx.notify();
                     }
                     Err(_) => {
-                        this.show_toast(tr(lang, UpdateError::CheckFailed.i18n_key()), cx);
+                        this.update_check_state =
+                            UpdateCheckState::Error(UpdateError::CheckFailed.i18n_key());
+                        cx.notify();
                     }
                 }
             });
@@ -1029,10 +1087,35 @@ impl ValsRssApp {
                 to_fetch.push(u);
             }
         }
-        if to_fetch.is_empty() {
+        if !to_fetch.is_empty() {
+            self.spawn_image_fetches(to_fetch, concurrency);
+        }
+    }
+
+    /// Lazily queues missing thumbnail downloads for the currently visible article list range
+    /// plus a small lookahead buffer (O(1) in-memory check, zero allocation when already cached).
+    pub(crate) fn prefetch_visible_thumbnails(&self, visible_range: std::ops::Range<usize>) {
+        if self.articles.is_empty() || visible_range.start >= self.articles.len() {
             return;
         }
+        let end = visible_range
+            .end
+            .saturating_add(16)
+            .min(self.articles.len());
+        let mut to_fetch = Vec::new();
+        for art in &self.articles[visible_range.start..end] {
+            if let Some(url) = art.image_url.as_deref()
+                && self.image_cache.try_begin_fetch(url)
+            {
+                to_fetch.push(url.to_string());
+            }
+        }
+        if !to_fetch.is_empty() {
+            self.spawn_image_fetches(to_fetch, 10);
+        }
+    }
 
+    fn spawn_image_fetches(&self, to_fetch: Vec<String>, concurrency: usize) {
         let cache = self.image_cache.clone();
         let rt = Arc::clone(&self.rt);
         let tx = self.image_notify_tx.clone();

@@ -1,12 +1,20 @@
 use gpui::prelude::*;
-use gpui::{Context, FontWeight, IntoElement, MouseButton, SharedString, div, img, px, svg};
+use gpui::{
+    AnyElement, Context, FontWeight, Hsla, IntoElement, MouseButton, SharedString, div, img, px,
+    svg,
+};
 
 use crate::models::{CleanupInterval, Language, ThemeMode, UpdateInterval};
 use crate::services::fetcher::open_external_url;
 use crate::services::i18n::{
     APP_NAME, SUPPORT_URL, app_version_label, cleanup_label, format_byte_size, interval_label, tr,
+    tr_fmt,
 };
-use crate::ui::app::{OpenDropdown, SettingsTab, ValsRssApp};
+use crate::services::updater::{
+    CURRENT_VERSION, CachedReleaseNote, format_display_date, format_installer_mb,
+    localized_release_notes, parse_semver, strip_inline_markdown,
+};
+use crate::ui::app::{OpenDropdown, SettingsTab, UpdateCheckState, UpdateStatus, ValsRssApp};
 use crate::ui::components::{
     DropdownSpec, render_cancel_button, render_dropdown, render_primary_button,
 };
@@ -344,6 +352,14 @@ impl ValsRssApp {
                                 cx,
                             ))
                             .child(render_settings_tab_btn(
+                                "stab-update",
+                                tr(lang, "settings_update_tab"),
+                                SettingsTab::Update,
+                                active_tab == SettingsTab::Update,
+                                theme,
+                                cx,
+                            ))
+                            .child(render_settings_tab_btn(
                                 "stab-about",
                                 tr(lang, "settings_info_tab"),
                                 SettingsTab::About,
@@ -366,7 +382,7 @@ impl ValsRssApp {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .child(self.render_settings_about_tab(theme, cx))
+                    .child(self.render_settings_about_tab(theme))
                     .into_any_element()
             } else {
                 div()
@@ -399,6 +415,9 @@ impl ValsRssApp {
                                             .into_any_element(),
                                         SettingsTab::Folders => self
                                             .render_settings_folders_tab(theme, cx)
+                                            .into_any_element(),
+                                        SettingsTab::Update => self
+                                            .render_settings_update_tab(theme, cx)
                                             .into_any_element(),
                                         SettingsTab::About => unreachable!(),
                                     }),
@@ -1388,14 +1407,264 @@ impl ValsRssApp {
             }))
     }
 
-    // --- Tab 4: About / Info ---
-    fn render_settings_about_tab(
+    // --- Tab 4: Update & Changelog History ---
+    fn update_tab_status_banner(&self, theme: &'static Theme) -> Option<(String, Hsla)> {
+        let lang = self.settings.language;
+        match &self.update_status {
+            UpdateStatus::Downloading { info, progress_pct } => {
+                return Some((
+                    format!(
+                        "{} ({progress_pct}%)",
+                        tr_fmt(lang, "update_downloading", &info.version)
+                    ),
+                    theme.accent,
+                ));
+            }
+            UpdateStatus::Installing { version } => {
+                return Some((tr_fmt(lang, "update_installing", version), theme.accent));
+            }
+            UpdateStatus::Failed { error_key, .. } => {
+                return Some((tr(lang, error_key).to_string(), theme.danger));
+            }
+            UpdateStatus::Hidden | UpdateStatus::Available(_) => {}
+        }
+
+        match self.update_check_state {
+            UpdateCheckState::Checking => {
+                Some((tr(lang, "update_checking").to_string(), theme.accent))
+            }
+            UpdateCheckState::UpToDate => Some((
+                tr_fmt(lang, "update_up_to_date_ver", CURRENT_VERSION),
+                theme.status_done,
+            )),
+            UpdateCheckState::Idle | UpdateCheckState::UpdateAvailable => {
+                self.available_update.as_ref().map(|rel| {
+                    let size_lbl = format_installer_mb(rel.installer_size, lang);
+                    let base = tr_fmt(lang, "update_available", &rel.version);
+                    let msg = if size_lbl.is_empty() {
+                        base
+                    } else {
+                        format!("{base} • {size_lbl}")
+                    };
+                    (msg, theme.accent)
+                })
+            }
+            UpdateCheckState::Error(err_key) => Some((tr(lang, err_key).to_string(), theme.danger)),
+        }
+    }
+
+    fn render_settings_update_tab(
         &self,
         theme: &'static Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
-        let checking = self.is_checking_update;
+        let is_checking = self.is_checking_update();
+        let is_downloading = self.is_update_busy();
+        let busy = is_checking || is_downloading;
+        let status_banner = self.update_tab_status_banner(theme);
+        let current_semver = parse_semver(CURRENT_VERSION);
+
+        div()
+            .pb(px(10.0))
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            // Card 1: App Update Check & Install
+            .child(
+                div()
+                    .w_full()
+                    .p(px(18.0))
+                    .rounded(px(10.0))
+                    .bg(theme.bg_input)
+                    .border_1()
+                    .border_color(theme.border_glass)
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(9.0))
+                                    .child(
+                                        svg()
+                                            .path("icons/sparkles.svg")
+                                            .size(px(16.0))
+                                            .text_color(theme.accent),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(15.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.text_main)
+                                            .child(tr(lang, "update_tab_title")),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .px(px(10.0))
+                                    .py(px(3.5))
+                                    .rounded_full()
+                                    .bg(theme.tab_active_bg)
+                                    .border_1()
+                                    .border_color(theme.tab_active_border)
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.tab_active_text)
+                                    .child(format!(
+                                        "{} v{CURRENT_VERSION}",
+                                        tr(lang, "update_installed_lbl")
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.6))
+                            .text_color(theme.text_muted)
+                            .child(tr(lang, "update_tab_desc")),
+                    )
+                    .child(div().w_full().h(px(1.0)).bg(theme.border_glass))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .id("btn-check-app-update")
+                                    .px(px(16.0))
+                                    .py(px(8.0))
+                                    .rounded(px(7.0))
+                                    .bg(theme.add_feed_bg)
+                                    .border_1()
+                                    .border_color(theme.add_feed_border)
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.add_feed_text)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.0))
+                                    .when(!busy, |el| {
+                                        el.cursor_pointer()
+                                            .hover(|h| {
+                                                h.bg(theme.add_feed_hover_bg)
+                                                    .text_color(theme.add_feed_hover_text)
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.check_for_updates_manual(cx);
+                                            }))
+                                    })
+                                    .when(busy, |el| el.opacity(0.55))
+                                    .child(
+                                        svg()
+                                            .path("icons/rotate.svg")
+                                            .size(px(13.0))
+                                            .text_color(theme.add_feed_text),
+                                    )
+                                    .child(if is_checking {
+                                        tr(lang, "update_checking")
+                                    } else {
+                                        tr(lang, "update_check_btn")
+                                    }),
+                            )
+                            .when_some(self.available_update.as_ref(), |row, info| {
+                                let info_for_click = info.clone();
+                                let label = if is_downloading {
+                                    tr_fmt(lang, "update_installing", &info.version)
+                                } else if info.download_url.is_some() {
+                                    tr(lang, "update_install_restart_btn").to_string()
+                                } else {
+                                    tr(lang, "update_open_release_btn").to_string()
+                                };
+                                row.child(
+                                    div()
+                                        .id("btn-install-app-update")
+                                        .px(px(16.0))
+                                        .py(px(8.0))
+                                        .rounded(px(7.0))
+                                        .bg(theme.status_done.opacity(0.14))
+                                        .border_1()
+                                        .border_color(theme.status_done.opacity(0.55))
+                                        .text_size(px(13.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.status_done)
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(7.0))
+                                        .when(!busy, |el| {
+                                            el.cursor_pointer()
+                                                .hover(|h| {
+                                                    h.bg(theme.status_done.opacity(0.24))
+                                                        .border_color(theme.status_done)
+                                                })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.start_update_install(
+                                                        info_for_click.clone(),
+                                                        cx,
+                                                    );
+                                                }))
+                                        })
+                                        .when(busy, |el| el.opacity(0.55))
+                                        .child(
+                                            svg()
+                                                .path("icons/download.svg")
+                                                .size(px(13.0))
+                                                .text_color(theme.status_done),
+                                        )
+                                        .child(label),
+                                )
+                            }),
+                    )
+                    .when_some(status_banner, |d, (msg, tone)| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .px(px(12.0))
+                                .py(px(8.5))
+                                .rounded(px(7.0))
+                                .bg(tone.opacity(0.12))
+                                .border_1()
+                                .border_color(tone.opacity(0.45))
+                                .text_size(px(12.4))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tone)
+                                .child(msg),
+                        )
+                    }),
+            )
+            // Card 2: Saved Patchnotes / Changelog History
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(tr(lang, "update_patchnotes_title")),
+                    )
+                    .children(
+                        self.patchnotes
+                            .iter()
+                            .map(|entry| render_patchnote_card(entry, current_semver, lang, theme)),
+                    ),
+            )
+    }
+
+    // --- Tab 5: About / Info ---
+    fn render_settings_about_tab(&self, theme: &'static Theme) -> impl IntoElement {
+        let lang = self.settings.language;
 
         div()
             .py(px(28.0))
@@ -1427,67 +1696,207 @@ impl ValsRssApp {
             )
             .child(
                 div()
+                    .id("about-support-btn")
                     .mt(px(16.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .id("about-check-update-btn")
-                            .px(px(18.0))
-                            .py(px(9.0))
-                            .rounded(px(20.0))
-                            .bg(theme.add_feed_bg)
-                            .border_1()
-                            .border_color(theme.add_feed_border)
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.add_feed_text)
-                            .flex()
-                            .items_center()
-                            .gap(px(7.0))
-                            .when(!checking, |el| {
-                                el.cursor_pointer()
-                                    .hover(|h| {
-                                        h.bg(theme.add_feed_hover_bg)
-                                            .text_color(theme.add_feed_hover_text)
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.check_for_updates_manual(cx);
-                                    }))
-                            })
-                            .when(checking, |el| el.opacity(0.6))
-                            .child(
-                                svg()
-                                    .path("icons/download.svg")
-                                    .size(px(14.0))
-                                    .text_color(theme.add_feed_text),
-                            )
-                            .child(if checking {
-                                tr(lang, "update_checking")
-                            } else {
-                                tr(lang, "update_check_btn")
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("about-support-btn")
-                            .px(px(20.0))
-                            .py(px(9.0))
-                            .rounded(px(20.0))
-                            .bg(theme.danger_bg)
-                            .border_1()
-                            .border_color(theme.danger_border)
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.danger)
-                            .cursor_pointer()
-                            .hover(|h| h.bg(theme.danger).text_color(gpui::white()))
-                            .on_click(|_, _, _| {
-                                open_external_url(SUPPORT_URL);
-                            })
-                            .child(tr(lang, "settings_support")),
-                    ),
+                    .px(px(20.0))
+                    .py(px(9.0))
+                    .rounded(px(20.0))
+                    .bg(theme.danger_bg)
+                    .border_1()
+                    .border_color(theme.danger_border)
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.danger)
+                    .cursor_pointer()
+                    .hover(|h| h.bg(theme.danger).text_color(gpui::white()))
+                    .on_click(|_, _, _| {
+                        open_external_url(SUPPORT_URL);
+                    })
+                    .child(tr(lang, "settings_support")),
             )
     }
+}
+
+fn render_markdown_note_line(line: &str, theme: &'static Theme) -> AnyElement {
+    if let Some(heading) = line
+        .strip_prefix("### ")
+        .or_else(|| line.strip_prefix("## "))
+        .or_else(|| line.strip_prefix("# "))
+    {
+        return div()
+            .pt(px(3.0))
+            .text_size(px(12.2))
+            .font_weight(FontWeight::BOLD)
+            .text_color(theme.text_main)
+            .child(strip_inline_markdown(heading.trim()))
+            .into_any_element();
+    }
+
+    if let Some(bullet) = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .or_else(|| line.strip_prefix("• "))
+    {
+        return div()
+            .flex()
+            .items_start()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .mt(px(6.0))
+                    .size(px(4.5))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(theme.accent),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_muted)
+                    .child(strip_inline_markdown(bullet.trim())),
+            )
+            .into_any_element();
+    }
+
+    div()
+        .text_size(px(12.0))
+        .text_color(theme.text_muted)
+        .child(strip_inline_markdown(line))
+        .into_any_element()
+}
+
+fn render_release_pill_badge(
+    label: impl Into<SharedString>,
+    bg: Hsla,
+    border: Hsla,
+    text: Hsla,
+    font_size: f32,
+    weight: FontWeight,
+) -> impl IntoElement {
+    div()
+        .flex_shrink_0()
+        .px(px(7.5))
+        .py(px(2.0))
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_size(px(font_size))
+        .font_weight(weight)
+        .text_color(text)
+        .child(label.into())
+}
+
+fn render_patchnote_card(
+    entry: &CachedReleaseNote,
+    current_semver: Option<(u64, u64, u64)>,
+    lang: Language,
+    theme: &'static Theme,
+) -> impl IntoElement {
+    let entry_semver = parse_semver(&entry.tag_name);
+    let is_current = current_semver.is_some() && entry_semver == current_semver;
+    let is_newer = matches!((current_semver, entry_semver), (Some(cur), Some(cand)) if cand > cur);
+    let localized = localized_release_notes(&entry.body, lang);
+    let lines: Vec<&str> = localized
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    div()
+        .w_full()
+        .p(px(14.0))
+        .rounded(px(10.0))
+        .bg(theme.bg_input)
+        .border_1()
+        .border_color(if is_newer {
+            theme.tab_active_border
+        } else {
+            theme.border_glass
+        })
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        // Release Header
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(render_release_pill_badge(
+                            entry.tag_name.clone(),
+                            theme.tab_active_bg,
+                            theme.tab_active_border,
+                            theme.tab_active_text,
+                            11.0,
+                            FontWeight::BOLD,
+                        ))
+                        .when(is_current, |row| {
+                            row.child(render_release_pill_badge(
+                                tr(lang, "update_badge_current"),
+                                theme.status_done.opacity(0.16),
+                                theme.status_done.opacity(0.45),
+                                theme.status_done,
+                                10.0,
+                                FontWeight::SEMIBOLD,
+                            ))
+                        })
+                        .when(is_newer, |row| {
+                            row.child(render_release_pill_badge(
+                                tr(lang, "update_badge_new"),
+                                theme.tab_active_bg,
+                                theme.accent,
+                                theme.accent,
+                                10.0,
+                                FontWeight::SEMIBOLD,
+                            ))
+                        })
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text_main)
+                                .truncate()
+                                .child(entry.name.clone()),
+                        ),
+                )
+                .when(!entry.published_at.is_empty(), |row| {
+                    row.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.0))
+                            .text_color(theme.text_dim)
+                            .child(format_display_date(&entry.published_at, lang)),
+                    )
+                }),
+        )
+        // Release Patchnotes Lines
+        .child(if lines.is_empty() {
+            div()
+                .text_size(px(12.0))
+                .text_color(theme.text_muted)
+                .child(tr(lang, "update_no_notes"))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.5))
+                .children(
+                    lines
+                        .into_iter()
+                        .map(|line| render_markdown_note_line(line, theme)),
+                )
+                .into_any_element()
+        })
 }

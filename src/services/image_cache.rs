@@ -245,14 +245,21 @@ impl ImageCache {
         set.insert(hash);
     }
 
-    /// Marks `url` as in-flight if it is neither cached nor failed nor already loading.
+    /// Marks `url` as in-flight if it is a safe HTTP(S) URL that is neither cached on disk/in-memory,
+    /// failed, nor already loading. Pure O(1) in-memory check with zero filesystem I/O,
+    /// safe to call directly from the render loop.
     pub fn try_begin_fetch(&self, url: &str) -> bool {
-        if !matches!(self.get_state(url), ImageState::Loading) {
+        if !is_safe_http_url(url) {
             return false;
         }
         let hash = Self::url_hash(url);
-        let mut inflight = self.in_flight.lock();
-        inflight.insert(hash)
+        if self.resolved.lock().contains_key(&hash)
+            || self.failed.lock().contains(&hash)
+            || self.disk_index.lock().contains_key(&hash)
+        {
+            return false;
+        }
+        self.in_flight.lock().insert(hash)
     }
 
     /// Downloads an image with bounded global concurrency, streaming size cap, and WebP encoding.
@@ -802,6 +809,34 @@ mod tests {
         assert_eq!(removed_count, 1);
         assert!(!cache.path_for_ext(delete_hash, "webp").exists());
         assert!(cache.get_cached(delete_url).is_none());
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_try_begin_fetch_deduplicates_and_rejects_unsafe_urls() {
+        let dir = temp_cache_dir("try_begin_fetch");
+        let cache = ImageCache::new(&dir, Arc::new(Client::new()));
+
+        // Unsafe / non-HTTP URLs are rejected upfront without entering in-flight state
+        assert!(!cache.try_begin_fetch(""));
+        assert!(!cache.try_begin_fetch("javascript:alert(1)"));
+        assert!(!cache.try_begin_fetch("file:///C:/Windows/win.ini"));
+
+        // First call claims the fetch; duplicate call while in-flight is rejected
+        let url = "https://example.com/thumb.webp";
+        assert!(cache.try_begin_fetch(url));
+        assert!(!cache.try_begin_fetch(url));
+
+        // Pre-indexed disk files short-circuit without spawning a fetch
+        let cached_url = "https://example.com/already-on-disk.webp";
+        let cached_hash = ImageCache::url_hash(cached_url);
+        let webp_bytes = encode_image_bytes_to_webp(&make_png_bytes(16, 16, false))
+            .unwrap()
+            .bytes;
+        fs::write(cache.path_for_ext(cached_hash, "webp"), &webp_bytes).unwrap();
+        let reloaded = ImageCache::new(&dir, Arc::new(Client::new()));
+        assert!(!reloaded.try_begin_fetch(cached_url));
 
         let _ = fs::remove_dir_all(dir);
     }

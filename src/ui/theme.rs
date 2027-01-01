@@ -50,6 +50,7 @@ pub struct Theme {
 
     // Accents
     pub accent: Hsla,
+    pub status_done: Hsla,
     pub star_gold: Hsla,
     pub star_hover_bg: Hsla,
     pub danger: Hsla,
@@ -153,6 +154,7 @@ impl Theme {
             drawer_tint: hexa(0x000000, 0.14),
 
             accent: hex(0xd99b4e),
+            status_done: hex(0x52c48c),
             star_gold: hex(0xeab308),
             star_hover_bg: hexa(0xeab308, 0.28),
             danger: hex(0xe05246),
@@ -231,6 +233,7 @@ impl Theme {
             drawer_tint: hexa(0x000000, 0.14),
 
             accent: hex(0x0284c7),
+            status_done: hex(0x059669),
             star_gold: hex(0xeab308),
             star_hover_bg: hexa(0xeab308, 0.26),
             danger: hex(0xef4444),
@@ -309,6 +312,7 @@ impl Theme {
             drawer_tint: hexa(0x000000, 0.14),
 
             accent: hex(0x38bdf8),
+            status_done: hex(0x34d399),
             star_gold: hex(0xffd214),
             star_hover_bg: hexa(0xffd214, 0.30),
             danger: hex(0xef4444),
@@ -387,6 +391,7 @@ impl Theme {
             drawer_tint: hexa(0x000000, 0.14),
 
             accent: hex(0xb45309),
+            status_done: hex(0x2f7d4c),
             star_gold: hex(0xca8a04),
             star_hover_bg: hexa(0xca8a04, 0.24),
             danger: hex(0xc23b2b),

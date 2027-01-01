@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::services::i18n::{APP_NAME, tr, tr_fmt};
-use crate::services::updater::UpdateInfo;
+use crate::services::updater::{CURRENT_VERSION, UpdateInfo};
 use crate::ui::app::{UpdateStatus, ValsRssApp};
 use crate::ui::theme::Theme;
 use crate::ui::tooltip::{ActiveTooltip, TooltipPlacement};
@@ -182,6 +182,21 @@ impl ValsRssApp {
                             .text_color(theme.text_main)
                             .truncate()
                             .child(APP_NAME),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(6.0))
+                            .py(px(1.5))
+                            .rounded_full()
+                            .bg(theme.bg_input)
+                            .border_1()
+                            .border_color(theme.border_glass)
+                            .text_size(px(9.5))
+                            .line_height(gpui::relative(1.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(format!("v{CURRENT_VERSION}")),
                     ),
             )
             // Center: Live abbreviated weekday, date, and time (draggable)
