@@ -61,6 +61,7 @@ impl AssetSource for AppAssets {
             "icons/file-export.svg" => Some(ICON_FILE_EXPORT),
             "icons/database.svg" => Some(ICON_DATABASE),
             "icons/circle-check.svg" => Some(ICON_CIRCLE_CHECK),
+            "icons/download.svg" => Some(ICON_DOWNLOAD),
             "icons/window-minimize.svg" => Some(ICON_WINDOW_MINIMIZE),
             "icons/window-maximize.svg" => Some(ICON_WINDOW_MAXIMIZE),
             "icons/window-restore.svg" => Some(ICON_WINDOW_RESTORE),
@@ -129,6 +130,8 @@ const ICON_FILE_EXPORT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBo
 const ICON_DATABASE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>"#;
 
 const ICON_CIRCLE_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>"#;
+
+const ICON_DOWNLOAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>"#;
 
 const ICON_WINDOW_MINIMIZE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="3" y1="8.5" x2="13" y2="8.5"/></svg>"#;
 

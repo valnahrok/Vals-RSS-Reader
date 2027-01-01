@@ -20,7 +20,7 @@ use crate::models::{
 use crate::services::autostart::{is_autostart_enabled, set_autostart_enabled};
 use crate::services::fetcher::{
     AddFeedOutcome, build_http_client, download_missing_favicons, fetch_and_add_feed,
-    refresh_all_feeds,
+    open_external_url, refresh_all_feeds,
 };
 use crate::services::html_parser::{
     ArticleBlock, extract_all_image_urls, extract_youtube_video_id, format_pub_date,
@@ -30,6 +30,10 @@ use crate::services::i18n::{tr, tr_fmt};
 use crate::services::image_cache::ImageCache;
 use crate::services::notifications::notify_new_articles;
 use crate::services::opml::{export_to_opml, import_from_opml};
+use crate::services::updater::{
+    UpdateError, UpdateInfo, check_for_update, cleanup_stale_update_installers,
+    download_update_installer, launch_silent_installer,
+};
 use crate::ui::scrollbar::ScrollbarState;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::theme::Theme;
@@ -66,6 +70,15 @@ pub enum ConfirmAction {
     DeleteFeed { id: i64, title: String },
     ImportDatabase { path: PathBuf, filename: String },
     ResetDatabase,
+}
+
+#[derive(Debug, Clone)]
+pub enum UpdateStatus {
+    Hidden,
+    Available(UpdateInfo),
+    Downloading { info: UpdateInfo, progress_pct: u8 },
+    Installing { version: String },
+    Failed { info: UpdateInfo, error_key: &'static str },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -107,10 +120,13 @@ pub struct ValsRssApp {
     pub is_fetching: bool,
     pub fetching_message: String,
 
-    // Toast notification, anchored hover tooltip & titlebar clock
+    // Toast notification, anchored hover tooltip, titlebar clock & auto-updater
     pub toast_message: Option<String>,
     pub(crate) toast_exiting: bool,
     pub(crate) toast_seq: u64,
+    pub(crate) update_status: UpdateStatus,
+    pub(crate) update_pill_seq: u64,
+    pub(crate) is_checking_update: bool,
     hovered_tooltip_id: Option<SharedString>,
     active_tooltip: Option<ActiveTooltip>,
     tooltip_delay_task: Option<Task<()>>,
@@ -367,6 +383,9 @@ impl ValsRssApp {
             toast_message: None,
             toast_exiting: false,
             toast_seq: 0,
+            update_status: UpdateStatus::Hidden,
+            update_pill_seq: 0,
+            is_checking_update: false,
             hovered_tooltip_id: None,
             active_tooltip: None,
             tooltip_delay_task: None,
@@ -436,6 +455,7 @@ impl ValsRssApp {
                     let db_clean = db.clone();
                     let cache_clean = image_cache.clone();
                     let cleaned = tokio::task::spawn_blocking(move || {
+                        cleanup_stale_update_installers();
                         let _ = db_clean.cleanup_deleted_guids();
                         let deleted = db_clean
                             .settings()
@@ -491,6 +511,206 @@ impl ValsRssApp {
                 });
                 if should_continue.is_err() {
                     break;
+                }
+            }
+        })
+        .detach();
+
+        // 5. Silent background GitHub Release update check (delayed 3s so startup stays instant)
+        let http_update = Arc::clone(&self.http);
+        let rt_update = Arc::clone(&self.rt);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(3))
+                .await;
+            let update_opt = rt_update
+                .spawn(async move { check_for_update(&http_update).await.ok().flatten() })
+                .await
+                .ok()
+                .flatten();
+
+            if let Some(info) = update_opt {
+                let _ = this.update(cx, |this, cx| {
+                    if matches!(this.update_status, UpdateStatus::Hidden) {
+                        this.show_update_available(info, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    // =========================================================================
+    // Auto-Update Check, Download & Silent Install
+    // =========================================================================
+
+    fn is_update_busy(&self) -> bool {
+        matches!(
+            self.update_status,
+            UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
+        )
+    }
+
+    fn show_update_available(&mut self, info: UpdateInfo, cx: &mut Context<Self>) {
+        if matches!(self.update_status, UpdateStatus::Hidden) {
+            self.update_pill_seq += 1;
+        }
+        self.update_status = UpdateStatus::Available(info);
+        cx.notify();
+    }
+
+    fn set_update_failed(&mut self, info: UpdateInfo, err: UpdateError, cx: &mut Context<Self>) {
+        self.update_status = UpdateStatus::Failed {
+            info,
+            error_key: err.i18n_key(),
+        };
+        cx.notify();
+    }
+
+    pub fn check_for_updates_manual(&mut self, cx: &mut Context<Self>) {
+        if self.is_checking_update || self.is_update_busy() {
+            return;
+        }
+        self.is_checking_update = true;
+        cx.notify();
+
+        let http = Arc::clone(&self.http);
+        let rt = Arc::clone(&self.rt);
+
+        cx.spawn(async move |this, cx| {
+            let res = rt
+                .spawn(async move { check_for_update(&http).await })
+                .await;
+
+            let _ = this.update(cx, |this, cx| {
+                this.is_checking_update = false;
+                let lang = this.settings.language;
+                match res {
+                    Ok(Ok(Some(info))) if !this.is_update_busy() => {
+                        this.show_update_available(info, cx);
+                    }
+                    Ok(Ok(_)) => {
+                        this.show_toast(tr(lang, "update_up_to_date"), cx);
+                    }
+                    Ok(Err(err)) => {
+                        this.show_toast(tr(lang, err.i18n_key()), cx);
+                    }
+                    Err(_) => {
+                        this.show_toast(tr(lang, UpdateError::CheckFailed.i18n_key()), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn dismiss_update_pill(&mut self, cx: &mut Context<Self>) {
+        if !self.is_update_busy() {
+            self.update_status = UpdateStatus::Hidden;
+            cx.notify();
+        }
+    }
+
+    pub fn start_update_install(&mut self, info: UpdateInfo, cx: &mut Context<Self>) {
+        if self.is_update_busy() {
+            return;
+        }
+
+        if info.download_url.is_none() {
+            open_external_url(&info.release_url);
+            return;
+        }
+
+        if matches!(self.update_status, UpdateStatus::Hidden) {
+            self.update_pill_seq += 1;
+        }
+        self.update_status = UpdateStatus::Downloading {
+            info: info.clone(),
+            progress_pct: 0,
+        };
+        cx.notify();
+
+        let http = Arc::clone(&self.http);
+        let rt = Arc::clone(&self.rt);
+        let db = self.db.clone();
+        let settings_snapshot = self.settings.clone();
+        let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel::<u8>();
+
+        // Live progress listener updating the Update Pill smoothly
+        cx.spawn(async move |this, cx| {
+            while let Some(mut pct) = prog_rx.recv().await {
+                while let Ok(newer) = prog_rx.try_recv() {
+                    pct = newer;
+                }
+                let ok = this.update(cx, |this, cx| {
+                    if let UpdateStatus::Downloading { progress_pct, .. } = &mut this.update_status
+                    {
+                        *progress_pct = pct;
+                        cx.notify();
+                    }
+                });
+                if ok.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let info_for_dl = info.clone();
+        cx.spawn(async move |this, cx| {
+            let dl_res = rt
+                .spawn(async move {
+                    download_update_installer(&http, &info_for_dl, |pct| {
+                        let _ = prog_tx.send(pct);
+                    })
+                    .await
+                })
+                .await
+                .unwrap_or(Err(UpdateError::DownloadFailed));
+
+            let installer_path = match dl_res {
+                Ok(path) => path,
+                Err(err) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.set_update_failed(info, err, cx);
+                    });
+                    return;
+                }
+            };
+
+            let version_str = info.version.clone();
+            let _ = this.update(cx, |this, cx| {
+                this.update_status = UpdateStatus::Installing {
+                    version: version_str,
+                };
+                cx.notify();
+            });
+
+            // Persist settings & flush SQLite WAL cleanly before launching /VERYSILENT installer
+            let rt_launch = Arc::clone(&rt);
+            let launch_res = rt_launch
+                .spawn_blocking(move || {
+                    let _ = db.save_settings(&settings_snapshot);
+                    db.checkpoint_and_optimize();
+                    let res = launch_silent_installer(&installer_path);
+                    if res.is_err() {
+                        let _ = std::fs::remove_file(&installer_path);
+                    }
+                    res
+                })
+                .await
+                .unwrap_or(Err(UpdateError::LaunchCancelled));
+
+            match launch_res {
+                Ok(()) => {
+                    let _ = this.update(cx, |_this, cx| {
+                        cx.quit();
+                    });
+                }
+                Err(err) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.set_update_failed(info, err, cx);
+                    });
                 }
             }
         })
@@ -2162,6 +2382,10 @@ impl Render for ValsRssApp {
             // Floating Search Bar Popover (drops cleanly right below the Titlebar Search Icon)
             .when(self.is_search_open, |el| {
                 el.child(self.render_search_popover(theme, cx))
+            })
+            // Auto-Update Pill (centered directly beneath custom titlebar)
+            .when(!matches!(self.update_status, UpdateStatus::Hidden), |el| {
+                el.child(self.render_update_pill(theme, cx))
             })
             // Element-Anchored Hover Tooltip Overlay (cleanly below/above icon, never on cursor)
             .when_some(self.active_tooltip.clone(), |el, tip| {

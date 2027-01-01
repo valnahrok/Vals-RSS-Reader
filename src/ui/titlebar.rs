@@ -2,15 +2,96 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Anchor, Animation, AnimationExt, Context, FontWeight, IntoElement, MouseButton, SharedString,
-    Window, WindowControlArea, anchored, deferred, div, ease_out_quint, img, point, px, quadratic,
-    svg,
+    Anchor, Animation, AnimationExt, Context, FontWeight, Hsla, IntoElement, MouseButton,
+    SharedString, Stateful, Window, WindowControlArea, anchored, deferred, div, ease_out_quint,
+    img, point, px, quadratic, svg,
 };
 
-use crate::services::i18n::{APP_NAME, tr};
-use crate::ui::app::ValsRssApp;
+use crate::services::i18n::{APP_NAME, tr, tr_fmt};
+use crate::services::updater::UpdateInfo;
+use crate::ui::app::{UpdateStatus, ValsRssApp};
 use crate::ui::theme::Theme;
 use crate::ui::tooltip::{ActiveTooltip, TooltipPlacement};
+
+fn update_pill_shell(
+    id: &'static str,
+    border: Hsla,
+    pad_x: f32,
+    pad_y: f32,
+    gap: f32,
+    theme: &'static Theme,
+) -> Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .occlude()
+        .px(px(pad_x))
+        .py(px(pad_y))
+        .rounded_full()
+        .bg(theme.toast_bg)
+        .border_1()
+        .border_color(border)
+        .shadow_lg()
+        .flex()
+        .items_center()
+        .gap(px(gap))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation();
+        })
+}
+
+fn render_update_action_btn(
+    id: &'static str,
+    label: &'static str,
+    info: UpdateInfo,
+    theme: &'static Theme,
+    cx: &mut Context<ValsRssApp>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .px(px(10.0))
+        .py(px(3.5))
+        .rounded_full()
+        .bg(theme.add_feed_bg)
+        .border_1()
+        .border_color(theme.add_feed_border)
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.add_feed_text)
+        .cursor_pointer()
+        .hover(|h| {
+            h.bg(theme.add_feed_hover_bg)
+                .text_color(theme.add_feed_hover_text)
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.start_update_install(info.clone(), cx);
+        }))
+        .child(label)
+}
+
+fn render_update_dismiss_btn(
+    id: &'static str,
+    theme: &'static Theme,
+    cx: &mut Context<ValsRssApp>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .size(px(22.0))
+        .rounded_full()
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .justify_center()
+        .hover(|h| h.bg(theme.bg_card_hover))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.dismiss_update_pill(cx);
+        }))
+        .child(
+            svg()
+                .path("icons/xmark.svg")
+                .size(px(12.0))
+                .text_color(theme.text_muted),
+        )
+}
 
 /// Renders the root-level element-anchored hover tooltip (cleanly below/above its target icon).
 pub fn render_tooltip_overlay(tip: ActiveTooltip, theme: &'static Theme) -> impl IntoElement {
@@ -385,9 +466,157 @@ impl ValsRssApp {
         .with_priority(90)
     }
 
+    /// Renders the theme-adaptive Auto-Update pill centered directly beneath the custom titlebar.
+    pub fn render_update_pill(
+        &self,
+        theme: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let lang = self.settings.language;
+
+        let pill_body = match &self.update_status {
+            UpdateStatus::Hidden => div().into_any_element(),
+            UpdateStatus::Available(info) => {
+                let btn_label = if info.download_url.is_some() {
+                    tr(lang, "update_install_btn")
+                } else {
+                    tr(lang, "update_open_release_btn")
+                };
+                update_pill_shell("update-pill-available", theme.toast_border, 14.0, 6.0, 10.0, theme)
+                    .child(
+                        svg()
+                            .path("icons/download.svg")
+                            .size(px(14.0))
+                            .text_color(theme.accent)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_main)
+                            .whitespace_nowrap()
+                            .child(tr_fmt(lang, "update_available", &info.version)),
+                    )
+                    .child(render_update_action_btn(
+                        "update-pill-install-btn",
+                        btn_label,
+                        info.clone(),
+                        theme,
+                        cx,
+                    ))
+                    .child(render_update_dismiss_btn("update-pill-dismiss-btn", theme, cx))
+                    .into_any_element()
+            }
+            UpdateStatus::Downloading { info, progress_pct } => {
+                let pct = *progress_pct;
+                let fill_w = (f32::from(pct) / 100.0) * 76.0;
+                update_pill_shell("update-pill-downloading", theme.toast_border, 16.0, 7.0, 10.0, theme)
+                    .child(
+                        svg()
+                            .path("icons/download.svg")
+                            .size(px(14.0))
+                            .text_color(theme.accent)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_main)
+                            .whitespace_nowrap()
+                            .child(tr_fmt(lang, "update_downloading", &info.version)),
+                    )
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .h(px(5.0))
+                            .rounded_full()
+                            .bg(theme.bg_input)
+                            .border_1()
+                            .border_color(theme.border_glass)
+                            .overflow_hidden()
+                            .child(div().h_full().w(px(fill_w)).rounded_full().bg(theme.accent)),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(30.0))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.accent)
+                            .child(format!("{pct}%")),
+                    )
+                    .into_any_element()
+            }
+            UpdateStatus::Installing { version } => {
+                update_pill_shell("update-pill-installing", theme.toast_border, 16.0, 7.0, 8.0, theme)
+                    .child(
+                        svg()
+                            .path("icons/rotate.svg")
+                            .size(px(14.0))
+                            .text_color(theme.accent)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_main)
+                            .whitespace_nowrap()
+                            .child(tr_fmt(lang, "update_installing", version)),
+                    )
+                    .into_any_element()
+            }
+            UpdateStatus::Failed { info, error_key } => {
+                update_pill_shell("update-pill-failed", theme.danger_border, 14.0, 6.0, 10.0, theme)
+                    .child(
+                        div()
+                            .max_w(px(340.0))
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.danger)
+                            .truncate()
+                            .child(tr(lang, error_key)),
+                    )
+                    .child(render_update_action_btn(
+                        "update-pill-retry-btn",
+                        tr(lang, "update_retry_btn"),
+                        info.clone(),
+                        theme,
+                        cx,
+                    ))
+                    .child(render_update_dismiss_btn("update-pill-err-dismiss", theme, cx))
+                    .into_any_element()
+            }
+        };
+
+        let anim_id = SharedString::from(format!("update-pill-slide-in-{}", self.update_pill_seq));
+        deferred(
+            div()
+                .absolute()
+                .top(px(45.0))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(pill_body)
+                .with_animation(
+                    anim_id,
+                    Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
+                    |el, delta| {
+                        let y = 12.0 + 33.0 * delta;
+                        el.top(px(y)).opacity(delta.clamp(0.0, 1.0))
+                    },
+                ),
+        )
+        .with_priority(92)
+    }
+
     /// Renders the animated global toast banner sliding cleanly down below the titlebar.
     pub fn render_toast_overlay(&self, msg: String, theme: &'static Theme) -> impl IntoElement {
         let exiting = self.toast_exiting;
+        let has_update_pill = !matches!(self.update_status, UpdateStatus::Hidden);
+        let target_y = if has_update_pill { 90.0 } else { 46.0 };
         let anim_id = SharedString::from(format!(
             "toast-anim-{}-{}",
             self.toast_seq,
@@ -402,7 +631,7 @@ impl ValsRssApp {
         deferred(
             div()
                 .absolute()
-                .top(px(46.0))
+                .top(px(target_y))
                 .left_0()
                 .right_0()
                 .flex()
@@ -431,7 +660,7 @@ impl ValsRssApp {
                 )
                 .with_animation(anim_id, anim, move |el, delta| {
                     let progress = if exiting { 1.0 - delta } else { delta };
-                    let y = -48.0 + 94.0 * progress;
+                    let y = -48.0 + (target_y + 48.0) * progress;
                     el.top(px(y)).opacity(progress.clamp(0.0, 1.0))
                 }),
         )

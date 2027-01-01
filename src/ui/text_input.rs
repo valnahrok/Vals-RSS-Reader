@@ -559,6 +559,7 @@ struct TextFieldElement {
     cursor_byte: usize,
     selection: Option<Range<usize>>,
     is_focused: bool,
+    is_disabled: bool,
     is_dragging: bool,
     font_size: Pixels,
     theme: &'static Theme,
@@ -742,8 +743,8 @@ impl Element for TextFieldElement {
                 cx,
             );
 
-            // 3. Crisp text caret when focused (and no selection hides it, or at active end)
-            if self.is_focused {
+            // 3. Crisp text caret when focused and interactive
+            if self.is_focused && !self.is_disabled {
                 let caret_x = if prepaint.is_empty {
                     0.0
                 } else {
@@ -844,6 +845,7 @@ impl Render for TextInput {
                         cursor_byte: cursor_pos,
                         selection: self.selected_range(),
                         is_focused,
+                        is_disabled: self.disabled,
                         is_dragging: self.is_dragging,
                         font_size,
                         theme,

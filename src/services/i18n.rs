@@ -1,7 +1,12 @@
 use crate::models::{CleanupInterval, Language, UpdateInterval};
+use crate::services::updater::CURRENT_VERSION;
 
 pub const APP_NAME: &str = "Val's RSS Reader";
 pub const SUPPORT_URL: &str = "https://ko-fi.com/valnahrok";
+
+pub fn app_version_label() -> String {
+    format!("Version {CURRENT_VERSION}")
+}
 
 /// Returns a localized static UI string for the given key.
 pub fn tr(lang: Language, key: &'static str) -> &'static str {
@@ -105,7 +110,6 @@ fn tr_de(key: &'static str) -> &'static str {
         "win_notify_body_multi" => "{0} neue Artikel wurden veröffentlicht.",
         "settings_support" => "❤️ Unterstützen",
         "settings_author" => "Entwickelt mit ❤️ von Valnahrok",
-        "settings_version" => "Version 1.0.0",
         "interval_manual" => "Manuell",
         "interval_15m" => "alle 15 Minuten",
         "interval_30m" => "alle 30 Minuten",
@@ -175,6 +179,22 @@ fn tr_de(key: &'static str) -> &'static str {
         "err_feed_exists" => "Dieser Feed existiert bereits.",
         "err_opml_empty" => "Keine Feeds im OPML-Dokument gefunden.",
         "youtube_watch_btn" => "Auf YouTube ansehen",
+        "update_available" => "Update v{0} verfügbar",
+        "update_install_btn" => "Jetzt installieren",
+        "update_open_release_btn" => "Release öffnen",
+        "update_downloading" => "Lade Update v{0}...",
+        "update_installing" => "Installiere Update v{0}...",
+        "update_retry_btn" => "Erneut versuchen",
+        "update_check_btn" => "Nach Updates suchen",
+        "update_checking" => "Suche nach Updates...",
+        "update_up_to_date" => "Du nutzt bereits die neueste Version.",
+        "update_check_failed" => "Update-Prüfung fehlgeschlagen.",
+        "update_err_no_asset" => "Kein Windows-Installer im Release gefunden.",
+        "update_err_invalid_file" => "Ungültige Update-Datei.",
+        "update_err_download" => "Update-Download fehlgeschlagen.",
+        "update_err_size_limit" => "Update-Datei überschreitet das Größenlimit.",
+        "update_err_io" => "Update-Datei konnte nicht gespeichert werden.",
+        "update_err_launch" => "Update-Installation wurde abgebrochen.",
         _ => key,
     }
 }
@@ -227,7 +247,6 @@ fn tr_en(key: &'static str) -> &'static str {
         "win_notify_body_multi" => "{0} new articles have been published.",
         "settings_support" => "❤️ Support",
         "settings_author" => "Developed with ❤️ by Valnahrok",
-        "settings_version" => "Version 1.0.0",
         "interval_manual" => "Manual",
         "interval_15m" => "every 15 minutes",
         "interval_30m" => "every 30 minutes",
@@ -297,6 +316,22 @@ fn tr_en(key: &'static str) -> &'static str {
         "err_feed_exists" => "This feed already exists.",
         "err_opml_empty" => "No feeds found in OPML document.",
         "youtube_watch_btn" => "Watch on YouTube",
+        "update_available" => "Update v{0} available",
+        "update_install_btn" => "Update now",
+        "update_open_release_btn" => "Open release",
+        "update_downloading" => "Downloading v{0}...",
+        "update_installing" => "Installing v{0}...",
+        "update_retry_btn" => "Retry",
+        "update_check_btn" => "Check for updates",
+        "update_checking" => "Checking for updates...",
+        "update_up_to_date" => "You are already on the latest version.",
+        "update_check_failed" => "Update check failed.",
+        "update_err_no_asset" => "No Windows installer found in release.",
+        "update_err_invalid_file" => "Invalid update installer file.",
+        "update_err_download" => "Update download failed.",
+        "update_err_size_limit" => "Update file exceeds size limit.",
+        "update_err_io" => "Could not save update file.",
+        "update_err_launch" => "Update installation was cancelled.",
         _ => key,
     }
 }

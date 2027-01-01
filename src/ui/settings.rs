@@ -4,7 +4,7 @@ use gpui::{Context, FontWeight, IntoElement, MouseButton, SharedString, div, img
 use crate::models::{CleanupInterval, Language, ThemeMode, UpdateInterval};
 use crate::services::fetcher::open_external_url;
 use crate::services::i18n::{
-    APP_NAME, SUPPORT_URL, cleanup_label, format_byte_size, interval_label, tr,
+    APP_NAME, SUPPORT_URL, app_version_label, cleanup_label, format_byte_size, interval_label, tr,
 };
 use crate::ui::app::{OpenDropdown, SettingsTab, ValsRssApp};
 use crate::ui::components::{
@@ -366,7 +366,7 @@ impl ValsRssApp {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .child(self.render_settings_about_tab(theme))
+                    .child(self.render_settings_about_tab(theme, cx))
                     .into_any_element()
             } else {
                 div()
@@ -1389,8 +1389,13 @@ impl ValsRssApp {
     }
 
     // --- Tab 4: About / Info ---
-    fn render_settings_about_tab(&self, theme: &'static Theme) -> impl IntoElement {
+    fn render_settings_about_tab(
+        &self,
+        theme: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let lang = self.settings.language;
+        let checking = self.is_checking_update;
 
         div()
             .py(px(28.0))
@@ -1412,7 +1417,7 @@ impl ValsRssApp {
                 div()
                     .text_size(px(13.5))
                     .text_color(theme.text_muted)
-                    .child(tr(lang, "settings_version")),
+                    .child(app_version_label()),
             )
             .child(
                 div()
@@ -1422,23 +1427,67 @@ impl ValsRssApp {
             )
             .child(
                 div()
-                    .id("about-support-btn")
                     .mt(px(16.0))
-                    .px(px(20.0))
-                    .py(px(9.0))
-                    .rounded(px(20.0))
-                    .bg(theme.danger_bg)
-                    .border_1()
-                    .border_color(theme.danger_border)
-                    .text_size(px(13.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.danger)
-                    .cursor_pointer()
-                    .hover(|h| h.bg(theme.danger).text_color(gpui::white()))
-                    .on_click(|_, _, _| {
-                        open_external_url(SUPPORT_URL);
-                    })
-                    .child(tr(lang, "settings_support")),
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .id("about-check-update-btn")
+                            .px(px(18.0))
+                            .py(px(9.0))
+                            .rounded(px(20.0))
+                            .bg(theme.add_feed_bg)
+                            .border_1()
+                            .border_color(theme.add_feed_border)
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.add_feed_text)
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .when(!checking, |el| {
+                                el.cursor_pointer()
+                                    .hover(|h| {
+                                        h.bg(theme.add_feed_hover_bg)
+                                            .text_color(theme.add_feed_hover_text)
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.check_for_updates_manual(cx);
+                                    }))
+                            })
+                            .when(checking, |el| el.opacity(0.6))
+                            .child(
+                                svg()
+                                    .path("icons/download.svg")
+                                    .size(px(14.0))
+                                    .text_color(theme.add_feed_text),
+                            )
+                            .child(if checking {
+                                tr(lang, "update_checking")
+                            } else {
+                                tr(lang, "update_check_btn")
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("about-support-btn")
+                            .px(px(20.0))
+                            .py(px(9.0))
+                            .rounded(px(20.0))
+                            .bg(theme.danger_bg)
+                            .border_1()
+                            .border_color(theme.danger_border)
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.danger)
+                            .cursor_pointer()
+                            .hover(|h| h.bg(theme.danger).text_color(gpui::white()))
+                            .on_click(|_, _, _| {
+                                open_external_url(SUPPORT_URL);
+                            })
+                            .child(tr(lang, "settings_support")),
+                    ),
             )
     }
 }
