@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Val's RSS Reader — All Your Favorite News &amp; Blogs in One Calm Place</title>
+  <meta name="description" content="Val's RSS Reader gathers news sites, blogs, and YouTube channels into one calm, eye-friendly desktop app for Windows — with 4 themes, folders, OPML support, and automatic updates. 100% vibecoded." />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-glow ambient-glow-amber" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-glow-warm" aria-hidden="true"></div>
+
+  <!-- Sticky Sepia Dark Glass Navbar -->
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="#top" class="brand">
+        <img src="assets/icon.png" alt="Val's RSS Reader Logo" class="brand-icon" />
+        <span class="brand-name">Val's RSS Reader</span>
+        <span class="version-pill" data-version-label>v1.0.8</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features" data-i18n="nav_features">Features</a>
+        <a href="#reading" data-i18n="nav_reading">Reading</a>
+        <a href="#themes" data-i18n="nav_themes">Themes</a>
+        <a href="#why" data-i18n="nav_why">Why vRSS?</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="lang-toggle" class="lang-btn" type="button" aria-label="Switch language">EN</button>
+        <a href="https://github.com/valnahrok/Vals-RSS-Reader" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="GitHub Repository" title="GitHub">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+          </svg>
+        </a>
+        <a href="https://github.com/valnahrok/Vals-RSS-Reader/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" data-download-link>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>
+          </svg>
+          <span data-i18n="nav_download">Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-badges">
+          <span class="pill pill-amber">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.2L20.5 10l-6.3 1.8L12 18l-2.2-6.2L3.5 10l6.3-1.8L12 2z"/></svg>
+            <span data-i18n="badge_vibecoded">100% Vibecoded</span>
+          </span>
+          <span class="pill pill-warm">
+            <span data-i18n="badge_stack">Calm &amp; Fast Reading App</span>
+          </span>
+          <span class="pill pill-subtle" data-i18n="badge_platform">Windows 10/11 • Free &amp; Ad-Free</span>
+        </div>
+
+        <h1 class="hero-title" data-i18n="hero_title">
+          All Your Favorite News.<br />
+          <span class="text-gradient">In One Calm Place.</span>
+        </h1>
+
+        <p class="hero-subtitle" data-i18n="hero_subtitle">
+          Val's RSS Reader gathers news sites, blogs, and YouTube channels straight into one clean, eye-friendly desktop app — no algorithms, no tracking, and no cluttered browser tabs.
+        </p>
+
+        <div class="hero-cta">
+          <a href="https://github.com/valnahrok/Vals-RSS-Reader/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" data-download-link>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>
+            </svg>
+            <span data-i18n="cta_download">Download for Windows</span>
+            <span class="btn-meta" data-version-meta>v1.0.8</span>
+          </a>
+          <a href="https://github.com/valnahrok/Vals-RSS-Reader" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+            </svg>
+            <span data-i18n="cta_github">View on GitHub</span>
+          </a>
+        </div>
+
+        <p class="hero-note" data-i18n="hero_note">
+          No account needed • Everything stays private on your PC • Automatic updates included
+        </p>
+
+        <!-- App Screenshot Showcase -->
+        <div class="showcase-wrap reveal">
+          <div class="showcase-frame">
+            <img
+              src="assets/screenshot.png"
+              alt="Val's RSS Reader interface in the Sepia Dark theme showing folders, article cards, and the clean reader pane"
+              class="showcase-img"
+            />
+          </div>
+          <div class="showcase-highlights">
+            <span class="highlight-chip">
+              <span class="dot dot-amber"></span>
+              <span data-i18n="chip_calm">No Algorithms or Pop-Up Ads</span>
+            </span>
+            <span class="highlight-chip">
+              <span class="dot dot-warm"></span>
+              <span data-i18n="chip_themes">4 Eye-Friendly Reading Themes</span>
+            </span>
+            <span class="highlight-chip">
+              <span class="dot dot-green"></span>
+              <span data-i18n="chip_sources">News, Blogs &amp; YouTube Channels</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Bento Grid -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow" data-i18n="feat_eyebrow">FEATURES</span>
+          <h2 class="section-title" data-i18n="feat_title">Everything you follow, peacefully organized</h2>
+          <p class="section-desc" data-i18n="feat_desc">
+            Instead of checking ten websites and dealing with cookie banners every morning, let new articles arrive neatly in one calm, fast inbox.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f1_title">News, Blogs &amp; YouTube Together</h3>
+            <p data-i18n="f1_desc">
+              Add your favorite news sites, blogs, and YouTube channels in seconds. Every new post or video appears in chronological order — nothing hidden by an algorithm.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f2_title">Folders, Favorites &amp; Fast Search</h3>
+            <p data-i18n="f2_desc">
+              Group your subscriptions into custom folders, bookmark standout stories with a star, mark everything as read in one click, or search headlines instantly.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f3_title">Distraction-Free Reading</h3>
+            <p data-i18n="f3_desc">
+              Read articles cleanly formatted with comfortable contrast and crisp pictures. Blurry low-resolution cover images are automatically hidden so every article looks great.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f4_title">Auto-Refresh &amp; Windows Alerts</h3>
+            <p data-i18n="f4_desc">
+              Refresh manually or automatically every 15 minutes to 3 hours. Turn on Windows notifications if you want a quiet heads-up whenever fresh articles arrive.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f5_title">Easy Import, Export &amp; Backups</h3>
+            <p data-i18n="f5_desc">
+              Switching from another reader takes seconds with built-in OPML import and export. You can also back up or restore your full reading library anytime.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
+              </svg>
+            </div>
+            <h3 data-i18n="f6_title">1-Click Updates &amp; Changelog</h3>
+            <p data-i18n="f6_desc">
+              Get notified gently when a new version is ready, read what's new right inside the Update tab, and install smoothly in the background without losing your feeds.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Reading Experience & Interactive Filter Preview -->
+    <section id="reading" class="section section-alt">
+      <div class="container split-layout">
+        <div class="split-copy reveal">
+          <span class="eyebrow" data-i18n="read_eyebrow">DAILY READING</span>
+          <h2 class="section-title align-left" data-i18n="read_title">Built to stay tidy, even with hundreds of articles</h2>
+          <p class="section-desc align-left" data-i18n="read_desc">
+            Spend less time sorting and more time reading what actually interests you. Everything is designed to stay clear, fast, and effortless.
+          </p>
+
+          <ul class="check-list">
+            <li>
+              <span class="check-badge">✓</span>
+              <div data-i18n="read_p1">
+                <strong>Instant Filters:</strong> Switch between <code>All</code>, <code>Unread</code>, and <code>Starred</code> in a single click.
+              </div>
+            </li>
+            <li>
+              <span class="check-badge">✓</span>
+              <div data-i18n="read_p2">
+                <strong>Automatic Cleanup:</strong> Let old read articles clear out after 3 days, 1 week, or 1 month — your starred favorites are always kept safe.
+              </div>
+            </li>
+            <li>
+              <span class="check-badge">✓</span>
+              <div data-i18n="read_p3">
+                <strong>Quick Titlebar Tools:</strong> Live date and clock, instant feed search, mark-all-read, and Settings always within reach.
+              </div>
+            </li>
+            <li>
+              <span class="check-badge">✓</span>
+              <div data-i18n="read_p4">
+                <strong>Optional Windows Autostart:</strong> Start Val's RSS Reader automatically with your PC — or toggle it off anytime in Settings.
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Interactive Feed Filter Mockup -->
+        <div class="interactive-card reveal">
+          <div class="interactive-header">
+            <div>
+              <div class="interactive-title" data-i18n="mock_read_title">Interactive Feed Preview</div>
+              <div class="interactive-sub" data-i18n="mock_read_sub">Try switching tabs or starring an article</div>
+            </div>
+            <span class="live-badge" id="preview-unread-count">3 unread</span>
+          </div>
+
+          <div class="segmented-tabs" role="tablist" aria-label="Article filter preview">
+            <button type="button" class="seg-tab active" data-filter="all" role="tab" aria-selected="true" data-i18n="tab_all">All</button>
+            <button type="button" class="seg-tab" data-filter="unread" role="tab" aria-selected="false" data-i18n="tab_unread">Unread</button>
+            <button type="button" class="seg-tab" data-filter="starred" role="tab" aria-selected="false" data-i18n="tab_starred">Starred</button>
+          </div>
+
+          <div class="sim-feed-list" id="sim-feed-list"></div>
+
+          <div class="sim-hint" data-i18n="mock_read_hint">
+            Tip: Click a story to toggle read status, or click ★ to save it to Favorites.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Eye-Friendly Themes + Why vRSS / 100% Vibecoded -->
+    <section class="section">
+      <div class="container">
+        <div class="dual-panels">
+          <!-- 4 Themes Live Preview -->
+          <div id="themes" class="panel reveal">
+            <span class="eyebrow" data-i18n="themes_eyebrow">APPEARANCE</span>
+            <h2 class="panel-title" data-i18n="themes_title">Four Eye-Friendly Themes</h2>
+            <p class="panel-desc" data-i18n="themes_desc">
+              Comfortable reading day and night. Click a theme below to preview how Val's RSS Reader looks.
+            </p>
+
+            <div class="theme-picker">
+              <button type="button" class="theme-card" data-theme-preview="light">
+                <span class="theme-swatch swatch-light"></span>
+                <span class="theme-label" data-i18n="theme_light">Light</span>
+              </button>
+              <button type="button" class="theme-card" data-theme-preview="sepia">
+                <span class="theme-swatch swatch-sepia"></span>
+                <span class="theme-label" data-i18n="theme_sepia">Sepia</span>
+              </button>
+              <button type="button" class="theme-card" data-theme-preview="slate">
+                <span class="theme-swatch swatch-slate"></span>
+                <span class="theme-label" data-i18n="theme_slate">Slate</span>
+              </button>
+              <button type="button" class="theme-card active" data-theme-preview="sepia-dark">
+                <span class="theme-swatch swatch-sepia-dark"></span>
+                <span class="theme-label" data-i18n="theme_sepia_dark">Sepia Dark</span>
+              </button>
+            </div>
+
+            <!-- Live Mini 3-Pane Reader Window -->
+            <div class="mini-window is-sepia-dark" id="mini-theme-window" aria-hidden="true">
+              <div class="mini-titlebar">
+                <div class="mini-brand">
+                  <img src="assets/icon.png" alt="" class="mini-icon" />
+                  <span>Val's RSS Reader</span>
+                  <span class="mini-ver" data-version-label>v1.0.8</span>
+                </div>
+                <span class="mini-clock" data-i18n="mini_clock">Thu, 01/01 - 09:30</span>
+                <div class="mini-ctrls"><span>─</span><span>□</span><span>✕</span></div>
+              </div>
+              <div class="mini-panes">
+                <div class="mini-sidebar">
+                  <div class="mini-nav-active">
+                    <span data-i18n="mini_all_feeds">All Feeds</span>
+                    <span class="mini-badge">6</span>
+                  </div>
+                  <div class="mini-nav-item"><span>▾</span> <span data-i18n="mini_folder_news">News</span></div>
+                  <div class="mini-nav-sub">Tech Daily</div>
+                  <div class="mini-nav-sub">Science Weekly</div>
+                  <div class="mini-nav-item"><span>▾</span> <span>YouTube</span></div>
+                </div>
+                <div class="mini-list">
+                  <div class="mini-card mini-card-active">
+                    <span class="mini-card-meta">Tech Daily • 8m</span>
+                    <strong data-i18n="mini_art_1">A calmer way to read the web</strong>
+                  </div>
+                  <div class="mini-card">
+                    <span class="mini-card-meta">Science Weekly • 1h</span>
+                    <strong data-i18n="mini_art_2">New telescope photos released</strong>
+                  </div>
+                </div>
+                <div class="mini-reader">
+                  <strong data-i18n="mini_art_1">A calmer way to read the web</strong>
+                  <div class="mini-reader-img"></div>
+                  <p data-i18n="mini_reader_body">Clean typography, gentle contrast, and zero distractions while catching up on your favorite reads.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Why Val's RSS Reader & 100% Vibecoded Story -->
+          <div id="why" class="panel reveal">
+            <span class="eyebrow" data-i18n="why_eyebrow">WHY VAL'S RSS READER?</span>
+            <h2 class="panel-title" data-i18n="why_title">Made for Everyday Reading. 100% Vibecoded.</h2>
+            <p class="panel-desc" data-i18n="why_desc">
+              Created from scratch as a 100% AI-assisted vibecoding project so keeping up with news, blogs, and videos feels calm, fast, and completely yours.
+            </p>
+
+            <div class="tech-grid">
+              <div class="tech-item">
+                <strong data-i18n="why_1_t">100% Vibecoded</strong>
+                <span data-i18n="why_1_d">Built end-to-end with AI assistance</span>
+              </div>
+              <div class="tech-item">
+                <strong data-i18n="why_2_t">Instant &amp; Light</strong>
+                <span data-i18n="why_2_d">Opens right away and stays gentle on your PC</span>
+              </div>
+              <div class="tech-item">
+                <strong data-i18n="why_3_t">100% Private</strong>
+                <span data-i18n="why_3_d">No login, no cloud, no ads or tracking</span>
+              </div>
+              <div class="tech-item">
+                <strong data-i18n="why_4_t">OPML &amp; Backups</strong>
+                <span data-i18n="why_4_d">Import, export, and back up anytime</span>
+              </div>
+              <div class="tech-item">
+                <strong data-i18n="why_5_t">Always Up to Date</strong>
+                <span data-i18n="why_5_d">1-click updates with saved patch notes</span>
+              </div>
+              <div class="tech-item">
+                <strong data-i18n="why_6_t">English &amp; German</strong>
+                <span data-i18n="why_6_d">Matches your Windows language automatically</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Final CTA & Ko-fi Support -->
+    <section class="section section-cta">
+      <div class="container">
+        <div class="cta-box reveal">
+          <img src="assets/icon.png" alt="Val's RSS Reader Logo" class="cta-logo" />
+          <h2 class="cta-title" data-i18n="final_title">Ready for a calmer way to read the news?</h2>
+          <p class="cta-desc" data-i18n="final_desc">
+            What started as a personal project turned out so clean and relaxing to use that everyone is welcome to try it. Free, private, and made for Windows 10/11.
+          </p>
+          <div class="cta-buttons">
+            <a href="https://github.com/valnahrok/Vals-RSS-Reader/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" data-download-link>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>
+              </svg>
+              <span data-i18n="cta_download">Download for Windows</span>
+            </a>
+            <a href="https://ko-fi.com/valnahrok" target="_blank" rel="noopener noreferrer" class="btn btn-kofi btn-lg">
+              <span>❤️</span>
+              <span data-i18n="cta_kofi">Support on Ko-fi</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <img src="assets/icon.png" alt="" class="footer-icon" />
+        <span>Val's RSS Reader</span>
+        <span class="footer-sep">•</span>
+        <span data-i18n="footer_love">Developed with ❤️ by Valnahrok</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/valnahrok/Vals-RSS-Reader" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/valnahrok/Vals-RSS-Reader/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer_releases">Releases</a>
+        <a href="https://ko-fi.com/valnahrok" target="_blank" rel="noopener noreferrer">Ko-fi</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
