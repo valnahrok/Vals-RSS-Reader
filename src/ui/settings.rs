@@ -1,22 +1,21 @@
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, FontWeight, Hsla, IntoElement, MouseButton, SharedString, div, img, px,
-    svg,
+    Context, FontWeight, Hsla, IntoElement, MouseButton, SharedString, div, img, px, svg,
 };
 
 use crate::models::{CleanupInterval, Language, ThemeMode, UpdateInterval};
 use crate::services::fetcher::open_external_url;
 use crate::services::i18n::{
-    APP_NAME, SUPPORT_URL, app_version_label, cleanup_label, format_byte_size, interval_label, tr,
-    tr_fmt,
+    APP_NAME, PatchNoteEntry, SUPPORT_URL, app_version_label, cleanup_label, fmt0,
+    format_byte_size, interval_label, patchnotes, t,
 };
 use crate::services::updater::{
-    CURRENT_VERSION, CachedReleaseNote, format_display_date, format_installer_mb,
-    localized_release_notes, parse_semver, strip_inline_markdown,
+    CURRENT_VERSION, format_display_date, format_installer_mb, parse_semver,
 };
 use crate::ui::app::{OpenDropdown, SettingsTab, UpdateCheckState, UpdateStatus, ValsRssApp};
 use crate::ui::components::{
     DropdownSpec, render_cancel_button, render_dropdown, render_primary_button,
+    render_update_progress_bar,
 };
 use crate::ui::scrollbar::VerticalScrollbar;
 use crate::ui::theme::Theme;
@@ -262,6 +261,7 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
+        let s = t(lang);
         let active_tab = self.settings_tab;
 
         div()
@@ -305,7 +305,7 @@ impl ValsRssApp {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.text_main)
-                            .child(tr(lang, "settings_title")),
+                            .child(s.settings_title),
                     ),
             )
             // Full-width Tab Bar cleanly below header
@@ -329,7 +329,7 @@ impl ValsRssApp {
                             .gap(px(3.0))
                             .child(render_settings_tab_btn(
                                 "stab-general",
-                                tr(lang, "settings_options_tab"),
+                                s.settings_options_tab,
                                 SettingsTab::General,
                                 active_tab == SettingsTab::General,
                                 theme,
@@ -337,7 +337,7 @@ impl ValsRssApp {
                             ))
                             .child(render_settings_tab_btn(
                                 "stab-feeds",
-                                tr(lang, "settings_feeds_tab"),
+                                s.settings_feeds_tab,
                                 SettingsTab::Feeds,
                                 active_tab == SettingsTab::Feeds,
                                 theme,
@@ -345,7 +345,7 @@ impl ValsRssApp {
                             ))
                             .child(render_settings_tab_btn(
                                 "stab-folders",
-                                tr(lang, "settings_folders_tab"),
+                                s.settings_folders_tab,
                                 SettingsTab::Folders,
                                 active_tab == SettingsTab::Folders,
                                 theme,
@@ -353,7 +353,7 @@ impl ValsRssApp {
                             ))
                             .child(render_settings_tab_btn(
                                 "stab-update",
-                                tr(lang, "settings_update_tab"),
+                                s.settings_update_tab,
                                 SettingsTab::Update,
                                 active_tab == SettingsTab::Update,
                                 theme,
@@ -361,7 +361,7 @@ impl ValsRssApp {
                             ))
                             .child(render_settings_tab_btn(
                                 "stab-about",
-                                tr(lang, "settings_info_tab"),
+                                s.settings_info_tab,
                                 SettingsTab::About,
                                 active_tab == SettingsTab::About,
                                 theme,
@@ -444,7 +444,7 @@ impl ValsRssApp {
                     .gap(px(10.0))
                     .child(render_cancel_button(
                         "settings-cancel-btn",
-                        tr(lang, "btn_cancel"),
+                        s.btn_cancel,
                         16.0,
                         theme,
                         cx,
@@ -452,7 +452,7 @@ impl ValsRssApp {
                     ))
                     .child(render_primary_button(
                         "settings-save-btn",
-                        tr(lang, "btn_save"),
+                        s.btn_save,
                         18.0,
                         theme,
                         cx,
@@ -467,6 +467,7 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
+        let s = t(lang);
         let current_theme = self.settings.theme;
 
         div()
@@ -484,7 +485,7 @@ impl ValsRssApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "settings_language")),
+                            .child(s.settings_language),
                     )
                     .child(render_dropdown(
                         DropdownSpec {
@@ -520,7 +521,7 @@ impl ValsRssApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "settings_theme")),
+                            .child(s.settings_theme),
                     )
                     .child(
                         div()
@@ -529,7 +530,7 @@ impl ValsRssApp {
                             .child(render_theme_card(
                                 ThemeCardSpec {
                                     id: "theme-light",
-                                    title: tr(lang, "theme_light"),
+                                    title: s.theme_light,
                                     mode: ThemeMode::Light,
                                     active: current_theme == ThemeMode::Light,
                                 },
@@ -539,7 +540,7 @@ impl ValsRssApp {
                             .child(render_theme_card(
                                 ThemeCardSpec {
                                     id: "theme-sepia",
-                                    title: tr(lang, "theme_sepia"),
+                                    title: s.theme_sepia,
                                     mode: ThemeMode::Sepia,
                                     active: current_theme == ThemeMode::Sepia,
                                 },
@@ -549,7 +550,7 @@ impl ValsRssApp {
                             .child(render_theme_card(
                                 ThemeCardSpec {
                                     id: "theme-slate",
-                                    title: tr(lang, "theme_dark_slate"),
+                                    title: s.theme_dark_slate,
                                     mode: ThemeMode::DarkSlate,
                                     active: current_theme == ThemeMode::DarkSlate,
                                 },
@@ -559,7 +560,7 @@ impl ValsRssApp {
                             .child(render_theme_card(
                                 ThemeCardSpec {
                                     id: "theme-warm-dark",
-                                    title: tr(lang, "theme_dark_warm"),
+                                    title: s.theme_dark_warm,
                                     mode: ThemeMode::DarkWarm,
                                     active: current_theme == ThemeMode::DarkWarm,
                                 },
@@ -579,7 +580,7 @@ impl ValsRssApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "settings_update_interval")),
+                            .child(s.settings_update_interval),
                     )
                     .child({
                         let opts = [
@@ -627,7 +628,7 @@ impl ValsRssApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "settings_cleanup_interval")),
+                            .child(s.settings_cleanup_interval),
                     )
                     .child({
                         let opts = [
@@ -667,7 +668,7 @@ impl ValsRssApp {
             // 5. Toggle switches
             .child(render_toggle_row(
                 "toggle-auto-read",
-                tr(lang, "settings_auto_mark_read"),
+                s.settings_auto_mark_read,
                 self.settings.auto_mark_read,
                 theme,
                 cx,
@@ -678,7 +679,7 @@ impl ValsRssApp {
             ))
             .child(render_toggle_row(
                 "toggle-confirm-delete",
-                tr(lang, "settings_confirm_delete_feed"),
+                s.settings_confirm_delete_feed,
                 self.settings.confirm_delete_feed,
                 theme,
                 cx,
@@ -689,7 +690,7 @@ impl ValsRssApp {
             ))
             .child(render_toggle_row(
                 "toggle-desktop-notifications",
-                tr(lang, "settings_desktop_notifications"),
+                s.settings_desktop_notifications,
                 self.settings.desktop_notifications,
                 theme,
                 cx,
@@ -700,7 +701,7 @@ impl ValsRssApp {
             ))
             .child(render_toggle_row(
                 "toggle-autostart",
-                tr(lang, "settings_autostart"),
+                s.settings_autostart,
                 self.autostart_enabled,
                 theme,
                 cx,
@@ -720,7 +721,7 @@ impl ValsRssApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "settings_opml_title")),
+                            .child(s.settings_opml_title),
                     )
                     .child(
                         div()
@@ -729,7 +730,7 @@ impl ValsRssApp {
                             .child(render_action_tile_btn(
                                 "btn-opml-import",
                                 "icons/file-import.svg",
-                                tr(lang, "settings_opml_import"),
+                                s.settings_opml_import,
                                 theme,
                                 cx,
                                 Self::import_opml,
@@ -737,7 +738,7 @@ impl ValsRssApp {
                             .child(render_action_tile_btn(
                                 "btn-opml-export",
                                 "icons/file-export.svg",
-                                tr(lang, "settings_opml_export"),
+                                s.settings_opml_export,
                                 theme,
                                 cx,
                                 Self::export_opml,
@@ -764,7 +765,7 @@ impl ValsRssApp {
                                     .text_size(px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.text_muted)
-                                    .child(tr(lang, "settings_database_title")),
+                                    .child(s.settings_database_title),
                             )
                             .child(
                                 div()
@@ -799,7 +800,7 @@ impl ValsRssApp {
                             .child(render_action_tile_btn(
                                 "btn-db-import",
                                 "icons/file-import.svg",
-                                tr(lang, "settings_database_import"),
+                                s.settings_database_import,
                                 theme,
                                 cx,
                                 Self::request_import_database,
@@ -807,7 +808,7 @@ impl ValsRssApp {
                             .child(render_action_tile_btn(
                                 "btn-db-export",
                                 "icons/file-export.svg",
-                                tr(lang, "settings_database_export"),
+                                s.settings_database_export,
                                 theme,
                                 cx,
                                 Self::export_database,
@@ -847,7 +848,7 @@ impl ValsRssApp {
                                                 s.text_color(gpui::white())
                                             }),
                                     )
-                                    .child(tr(lang, "settings_database_delete")),
+                                    .child(s.settings_database_delete),
                             ),
                     ),
             )
@@ -868,7 +869,7 @@ impl ValsRssApp {
                 .justify_center()
                 .text_size(px(13.5))
                 .text_color(theme.text_dim)
-                .child(tr(lang, "no_feeds_message"))
+                .child(t(lang).no_feeds_message)
                 .into_any_element();
         }
 
@@ -1117,7 +1118,7 @@ impl ValsRssApp {
                                         .text_size(px(11.5))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme.text_dim)
-                                        .child(tr(lang, "settings_move_folder_label")),
+                                        .child(t(lang).settings_move_folder_label),
                                 )
                                 .child(
                                     div()
@@ -1151,7 +1152,7 @@ impl ValsRssApp {
                                                     this.move_feed_to_folder(feed_id, None, cx);
                                                     this.moving_feed_id = None;
                                                 }))
-                                                .child(tr(lang, "folder_none")),
+                                                .child(t(lang).folder_none),
                                         )
                                         .children(self.folders.iter().map(|fold| {
                                             let target_fid = fold.id;
@@ -1252,7 +1253,7 @@ impl ValsRssApp {
                                         s.text_color(theme.add_feed_hover_text)
                                     }),
                             )
-                            .child(tr(lang, "folder_create_btn")),
+                            .child(t(lang).folder_create_btn),
                     ),
             )
             // Folders list
@@ -1264,7 +1265,7 @@ impl ValsRssApp {
                         .justify_center()
                         .text_size(px(13.5))
                         .text_color(theme.text_dim)
-                        .child(tr(lang, "no_folders_message")),
+                        .child(t(lang).no_folders_message),
                 )
             })
             .children(self.folders.iter().map(|folder| {
@@ -1407,40 +1408,28 @@ impl ValsRssApp {
             }))
     }
 
-    // --- Tab 4: Update & Changelog History ---
+    // --- Tab 4: Update & Built-in Patchnotes History (max 5 from locales/*.json) ---
     fn update_tab_status_banner(&self, theme: &'static Theme) -> Option<(String, Hsla)> {
         let lang = self.settings.language;
+        let s = t(lang);
         match &self.update_status {
-            UpdateStatus::Downloading { info, progress_pct } => {
-                return Some((
-                    format!(
-                        "{} ({progress_pct}%)",
-                        tr_fmt(lang, "update_downloading", &info.version)
-                    ),
-                    theme.accent,
-                ));
-            }
-            UpdateStatus::Installing { version } => {
-                return Some((tr_fmt(lang, "update_installing", version), theme.accent));
-            }
-            UpdateStatus::Failed { error_key, .. } => {
-                return Some((tr(lang, error_key).to_string(), theme.danger));
+            UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. } => return None,
+            UpdateStatus::Failed { error, .. } => {
+                return Some((error.message(lang).to_string(), theme.danger));
             }
             UpdateStatus::Hidden | UpdateStatus::Available(_) => {}
         }
 
         match self.update_check_state {
-            UpdateCheckState::Checking => {
-                Some((tr(lang, "update_checking").to_string(), theme.accent))
-            }
+            UpdateCheckState::Checking => Some((s.update_checking.to_string(), theme.accent)),
             UpdateCheckState::UpToDate => Some((
-                tr_fmt(lang, "update_up_to_date_ver", CURRENT_VERSION),
+                fmt0(s.update_up_to_date_ver, CURRENT_VERSION),
                 theme.status_done,
             )),
             UpdateCheckState::Idle | UpdateCheckState::UpdateAvailable => {
                 self.available_update.as_ref().map(|rel| {
                     let size_lbl = format_installer_mb(rel.installer_size, lang);
-                    let base = tr_fmt(lang, "update_available", &rel.version);
+                    let base = fmt0(s.update_available, &rel.version);
                     let msg = if size_lbl.is_empty() {
                         base
                     } else {
@@ -1449,7 +1438,7 @@ impl ValsRssApp {
                     (msg, theme.accent)
                 })
             }
-            UpdateCheckState::Error(err_key) => Some((tr(lang, err_key).to_string(), theme.danger)),
+            UpdateCheckState::Error(err) => Some((err.message(lang).to_string(), theme.danger)),
         }
     }
 
@@ -1459,9 +1448,9 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
+        let s = t(lang);
         let is_checking = self.is_checking_update();
-        let is_downloading = self.is_update_busy();
-        let busy = is_checking || is_downloading;
+        let download_pct = self.update_progress_pct();
         let status_banner = self.update_tab_status_banner(theme);
         let current_semver = parse_semver(CURRENT_VERSION);
 
@@ -1504,7 +1493,7 @@ impl ValsRssApp {
                                             .text_size(px(15.0))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(theme.text_main)
-                                            .child(tr(lang, "update_tab_title")),
+                                            .child(s.update_tab_title),
                                     ),
                             )
                             .child(
@@ -1521,7 +1510,7 @@ impl ValsRssApp {
                                     .text_color(theme.tab_active_text)
                                     .child(format!(
                                         "{} v{CURRENT_VERSION}",
-                                        tr(lang, "update_installed_lbl")
+                                        s.update_installed_lbl
                                     )),
                             ),
                     )
@@ -1529,10 +1518,16 @@ impl ValsRssApp {
                         div()
                             .text_size(px(12.6))
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "update_tab_desc")),
+                            .child(s.update_tab_desc),
                     )
                     .child(div().w_full().h(px(1.0)).bg(theme.border_glass))
-                    .child(
+                    .child(if let Some(pct) = download_pct {
+                        div()
+                            .w_full()
+                            .py(px(6.0))
+                            .child(render_update_progress_bar(pct, None, theme))
+                            .into_any_element()
+                    } else {
                         div()
                             .flex()
                             .items_center()
@@ -1552,7 +1547,7 @@ impl ValsRssApp {
                                     .flex()
                                     .items_center()
                                     .gap(px(7.0))
-                                    .when(!busy, |el| {
+                                    .when(!is_checking, |el| {
                                         el.cursor_pointer()
                                             .hover(|h| {
                                                 h.bg(theme.add_feed_hover_bg)
@@ -1562,7 +1557,7 @@ impl ValsRssApp {
                                                 this.check_for_updates_manual(cx);
                                             }))
                                     })
-                                    .when(busy, |el| el.opacity(0.55))
+                                    .when(is_checking, |el| el.opacity(0.55))
                                     .child(
                                         svg()
                                             .path("icons/rotate.svg")
@@ -1570,19 +1565,17 @@ impl ValsRssApp {
                                             .text_color(theme.add_feed_text),
                                     )
                                     .child(if is_checking {
-                                        tr(lang, "update_checking")
+                                        s.update_checking
                                     } else {
-                                        tr(lang, "update_check_btn")
+                                        s.update_check_btn
                                     }),
                             )
                             .when_some(self.available_update.as_ref(), |row, info| {
                                 let info_for_click = info.clone();
-                                let label = if is_downloading {
-                                    tr_fmt(lang, "update_installing", &info.version)
-                                } else if info.download_url.is_some() {
-                                    tr(lang, "update_install_restart_btn").to_string()
+                                let label = if info.download_url.is_some() {
+                                    s.update_install_restart_btn
                                 } else {
-                                    tr(lang, "update_open_release_btn").to_string()
+                                    s.update_open_release_btn
                                 };
                                 row.child(
                                     div()
@@ -1599,7 +1592,7 @@ impl ValsRssApp {
                                         .flex()
                                         .items_center()
                                         .gap(px(7.0))
-                                        .when(!busy, |el| {
+                                        .when(!is_checking, |el| {
                                             el.cursor_pointer()
                                                 .hover(|h| {
                                                     h.bg(theme.status_done.opacity(0.24))
@@ -1612,7 +1605,7 @@ impl ValsRssApp {
                                                     );
                                                 }))
                                         })
-                                        .when(busy, |el| el.opacity(0.55))
+                                        .when(is_checking, |el| el.opacity(0.55))
                                         .child(
                                             svg()
                                                 .path("icons/download.svg")
@@ -1621,8 +1614,9 @@ impl ValsRssApp {
                                         )
                                         .child(label),
                                 )
-                            }),
-                    )
+                            })
+                            .into_any_element()
+                    })
                     .when_some(status_banner, |d, (msg, tone)| {
                         d.child(
                             div()
@@ -1640,7 +1634,7 @@ impl ValsRssApp {
                         )
                     }),
             )
-            // Card 2: Saved Patchnotes / Changelog History
+            // Card 2: Built-in Localized Patchnotes History (max 5 entries from locales/*.json)
             .child(
                 div()
                     .w_full()
@@ -1652,11 +1646,12 @@ impl ValsRssApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
-                            .child(tr(lang, "update_patchnotes_title")),
+                            .child(s.update_patchnotes_title),
                     )
                     .children(
-                        self.patchnotes
+                        patchnotes(lang)
                             .iter()
+                            .take(5)
                             .map(|entry| render_patchnote_card(entry, current_semver, lang, theme)),
                     ),
             )
@@ -1664,7 +1659,7 @@ impl ValsRssApp {
 
     // --- Tab 5: About / Info ---
     fn render_settings_about_tab(&self, theme: &'static Theme) -> impl IntoElement {
-        let lang = self.settings.language;
+        let s = t(self.settings.language);
 
         div()
             .py(px(28.0))
@@ -1692,7 +1687,7 @@ impl ValsRssApp {
                 div()
                     .text_size(px(13.5))
                     .text_color(theme.text_muted)
-                    .child(tr(lang, "settings_author")),
+                    .child(s.settings_author),
             )
             .child(
                 div()
@@ -1712,59 +1707,9 @@ impl ValsRssApp {
                     .on_click(|_, _, _| {
                         open_external_url(SUPPORT_URL);
                     })
-                    .child(tr(lang, "settings_support")),
+                    .child(s.settings_support),
             )
     }
-}
-
-pub(crate) fn render_markdown_note_line(line: &str, theme: &'static Theme) -> AnyElement {
-    if let Some(heading) = line
-        .strip_prefix("### ")
-        .or_else(|| line.strip_prefix("## "))
-        .or_else(|| line.strip_prefix("# "))
-    {
-        return div()
-            .pt(px(3.0))
-            .text_size(px(12.2))
-            .font_weight(FontWeight::BOLD)
-            .text_color(theme.text_main)
-            .child(strip_inline_markdown(heading.trim()))
-            .into_any_element();
-    }
-
-    if let Some(bullet) = line
-        .strip_prefix("- ")
-        .or_else(|| line.strip_prefix("* "))
-        .or_else(|| line.strip_prefix("• "))
-    {
-        return div()
-            .flex()
-            .items_start()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .mt(px(6.0))
-                    .size(px(4.5))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(theme.accent),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_muted)
-                    .child(strip_inline_markdown(bullet.trim())),
-            )
-            .into_any_element();
-    }
-
-    div()
-        .text_size(px(12.0))
-        .text_color(theme.text_muted)
-        .child(strip_inline_markdown(line))
-        .into_any_element()
 }
 
 fn render_release_pill_badge(
@@ -1790,20 +1735,14 @@ fn render_release_pill_badge(
 }
 
 fn render_patchnote_card(
-    entry: &CachedReleaseNote,
+    entry: &PatchNoteEntry,
     current_semver: Option<(u64, u64, u64)>,
     lang: Language,
     theme: &'static Theme,
 ) -> impl IntoElement {
-    let entry_semver = parse_semver(&entry.tag_name);
+    let s = t(lang);
+    let entry_semver = parse_semver(entry.tag);
     let is_current = current_semver.is_some() && entry_semver == current_semver;
-    let is_newer = matches!((current_semver, entry_semver), (Some(cur), Some(cand)) if cand > cur);
-    let localized = localized_release_notes(&entry.body, lang);
-    let lines: Vec<&str> = localized
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
 
     div()
         .w_full()
@@ -1811,7 +1750,7 @@ fn render_patchnote_card(
         .rounded(px(10.0))
         .bg(theme.bg_input)
         .border_1()
-        .border_color(if is_newer {
+        .border_color(if is_current {
             theme.tab_active_border
         } else {
             theme.border_glass
@@ -1834,7 +1773,7 @@ fn render_patchnote_card(
                         .items_center()
                         .gap(px(8.0))
                         .child(render_release_pill_badge(
-                            entry.tag_name.clone(),
+                            entry.tag,
                             theme.tab_active_bg,
                             theme.tab_active_border,
                             theme.tab_active_text,
@@ -1843,20 +1782,10 @@ fn render_patchnote_card(
                         ))
                         .when(is_current, |row| {
                             row.child(render_release_pill_badge(
-                                tr(lang, "update_badge_current"),
+                                s.update_badge_current,
                                 theme.status_done.opacity(0.16),
                                 theme.status_done.opacity(0.45),
                                 theme.status_done,
-                                10.0,
-                                FontWeight::SEMIBOLD,
-                            ))
-                        })
-                        .when(is_newer, |row| {
-                            row.child(render_release_pill_badge(
-                                tr(lang, "update_badge_new"),
-                                theme.tab_active_bg,
-                                theme.accent,
-                                theme.accent,
                                 10.0,
                                 FontWeight::SEMIBOLD,
                             ))
@@ -1867,36 +1796,53 @@ fn render_patchnote_card(
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_main)
                                 .truncate()
-                                .child(entry.name.clone()),
+                                .child(entry.name),
                         ),
                 )
-                .when(!entry.published_at.is_empty(), |row| {
+                .when(!entry.date.is_empty(), |row| {
                     row.child(
                         div()
                             .flex_shrink_0()
                             .text_size(px(11.0))
                             .text_color(theme.text_dim)
-                            .child(format_display_date(&entry.published_at, lang)),
+                            .child(format_display_date(entry.date, lang)),
                     )
                 }),
         )
-        // Release Patchnotes Lines
-        .child(if lines.is_empty() {
+        // Localized Patchnotes Bullet List
+        .child(if entry.items.is_empty() {
             div()
                 .text_size(px(12.0))
                 .text_color(theme.text_muted)
-                .child(tr(lang, "update_no_notes"))
+                .child(s.update_no_notes)
                 .into_any_element()
         } else {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.5))
-                .children(
-                    lines
-                        .into_iter()
-                        .map(|line| render_markdown_note_line(line, theme)),
-                )
+                .gap(px(5.0))
+                .children(entry.items.iter().map(|&item| {
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .mt(px(6.0))
+                                .size(px(4.5))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .bg(theme.accent),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_muted)
+                                .child(item),
+                        )
+                }))
                 .into_any_element()
         })
 }

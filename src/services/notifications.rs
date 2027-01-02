@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::models::Language;
-use crate::services::i18n::{tr, tr_fmt};
+use crate::services::i18n::{fmt0, t};
 
 /// Shared Windows `AppUserModelID` used for taskbar grouping and native Windows Toast Notifications.
 pub const APP_USER_MODEL_ID: &str = "valnahrok.valsrssreader.gpui.1.0";
@@ -45,11 +45,12 @@ pub fn notify_new_articles(app_dir: &Path, lang: Language, count: usize) {
     if count == 0 {
         return;
     }
-    let title = tr(lang, "win_notify_title");
+    let s = t(lang);
+    let title = s.win_notify_title;
     let body = if count == 1 {
-        tr(lang, "win_notify_body_single").to_string()
+        s.win_notify_body_single.to_string()
     } else {
-        tr_fmt(lang, "win_notify_body_multi", &count.to_string())
+        fmt0(s.win_notify_body_multi, &count.to_string())
     };
     send_windows_toast(app_dir, title, &body);
 }

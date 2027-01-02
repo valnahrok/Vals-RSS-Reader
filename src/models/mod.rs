@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::SharedString;
 
+/// Sidebar folder entry with pre-aggregated unread article count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub id: i64,
@@ -9,6 +10,7 @@ pub struct Folder {
     pub unread_count: usize,
 }
 
+/// Subscribed RSS/Atom/YouTube feed with cached favicon path and unread counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feed {
     pub id: i64,
@@ -18,6 +20,8 @@ pub struct Feed {
     pub favicon_path: Option<PathBuf>,
 }
 
+/// Lightweight article metadata loaded into the virtualized article list.
+/// Full HTML content is fetched lazily from SQLite only when an article is opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Article {
     pub id: i64,
@@ -34,6 +38,7 @@ pub struct Article {
     pub image_url: Option<String>,
 }
 
+/// Parsed feed entry ready for single-transaction batch insertion into SQLite.
 #[derive(Debug, Clone)]
 pub struct NewArticle {
     pub feed_id: i64,
@@ -47,6 +52,7 @@ pub struct NewArticle {
     pub image_url: Option<String>,
 }
 
+/// Available visual themes (mapped to static `&'static Theme` palettes in `ui::theme`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
     Light,
@@ -57,17 +63,27 @@ pub enum ThemeMode {
 }
 
 impl ThemeMode {
+    /// Parses a persisted DB theme value without heap allocations.
     pub fn from_db(s: &str) -> Self {
-        match s.trim().to_lowercase().as_str() {
-            "hell" | "light" => Self::Light,
-            "sepia" => Self::Sepia,
-            "dunkel_warm" | "dark_warm" | "espresso" | "warm" | "dunkel" => Self::DarkWarm,
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("hell") || trimmed.eq_ignore_ascii_case("light") {
+            Self::Light
+        } else if trimmed.eq_ignore_ascii_case("sepia") {
+            Self::Sepia
+        } else if trimmed.eq_ignore_ascii_case("dunkel_warm")
+            || trimmed.eq_ignore_ascii_case("dark_warm")
+            || trimmed.eq_ignore_ascii_case("espresso")
+            || trimmed.eq_ignore_ascii_case("warm")
+            || trimmed.eq_ignore_ascii_case("dunkel")
+        {
+            Self::DarkWarm
+        } else {
             // "blau" | "slate" | "dark_slate" and any unknown legacy value default to DarkSlate
-            _ => Self::DarkSlate,
+            Self::DarkSlate
         }
     }
 
-    pub fn as_db_str(self) -> &'static str {
+    pub const fn as_db_str(self) -> &'static str {
         match self {
             Self::Light => "hell",
             Self::Sepia => "sepia",
@@ -77,6 +93,7 @@ impl ThemeMode {
     }
 }
 
+/// Supported UI languages (backed by compile-time generated tables from `locales/*.json`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Language {
     #[default]
@@ -86,13 +103,14 @@ pub enum Language {
 
 impl Language {
     pub fn from_db(s: &str) -> Self {
-        match s.trim().to_lowercase().as_str() {
-            "en" => Self::En,
-            _ => Self::De,
+        if s.trim().eq_ignore_ascii_case("en") {
+            Self::En
+        } else {
+            Self::De
         }
     }
 
-    pub fn as_db_str(self) -> &'static str {
+    pub const fn as_db_str(self) -> &'static str {
         match self {
             Self::De => "de",
             Self::En => "en",
@@ -102,7 +120,7 @@ impl Language {
     /// Maps a Windows `LANGID` (`GetUserDefaultUILanguage`) to a supported app language:
     /// German locales (`PRIMARYLANGID == 0x07`, e.g. `de-DE`, `de-AT`, `de-CH`) map to German,
     /// while English and all other locales default to English.
-    pub fn from_windows_lang_id(lang_id: u16) -> Self {
+    pub const fn from_windows_lang_id(lang_id: u16) -> Self {
         const LANG_GERMAN: u16 = 0x07;
         if (lang_id & 0x03ff) == LANG_GERMAN {
             Self::De
@@ -125,13 +143,14 @@ impl Language {
                 if let Ok(val) = std::env::var(var) {
                     let trimmed = val.trim();
                     if !trimmed.is_empty() {
-                        if trimmed
+                        return if trimmed
                             .get(..2)
                             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("de"))
                         {
-                            return Self::De;
-                        }
-                        return Self::En;
+                            Self::De
+                        } else {
+                            Self::En
+                        };
                     }
                 }
             }
@@ -140,6 +159,7 @@ impl Language {
     }
 }
 
+/// Background feed refresh schedule persisted in SQLite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UpdateInterval {
     #[default]
@@ -152,16 +172,21 @@ pub enum UpdateInterval {
 
 impl UpdateInterval {
     pub fn from_db(s: &str) -> Self {
-        match s.trim().to_lowercase().as_str() {
-            "15m" => Self::Min15,
-            "30m" => Self::Min30,
-            "1h" => Self::Hour1,
-            "3h" => Self::Hour3,
-            _ => Self::Manual,
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("15m") {
+            Self::Min15
+        } else if trimmed.eq_ignore_ascii_case("30m") {
+            Self::Min30
+        } else if trimmed.eq_ignore_ascii_case("1h") {
+            Self::Hour1
+        } else if trimmed.eq_ignore_ascii_case("3h") {
+            Self::Hour3
+        } else {
+            Self::Manual
         }
     }
 
-    pub fn as_db_str(self) -> &'static str {
+    pub const fn as_db_str(self) -> &'static str {
         match self {
             Self::Manual => "manual",
             Self::Min15 => "15m",
@@ -171,7 +196,7 @@ impl UpdateInterval {
         }
     }
 
-    pub fn as_secs(self) -> Option<u64> {
+    pub const fn as_secs(self) -> Option<u64> {
         match self {
             Self::Manual => None,
             Self::Min15 => Some(15 * 60),
@@ -182,6 +207,7 @@ impl UpdateInterval {
     }
 }
 
+/// Automatic retention policy for pruning old unstarred articles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CleanupInterval {
     #[default]
@@ -194,16 +220,21 @@ pub enum CleanupInterval {
 
 impl CleanupInterval {
     pub fn from_db(s: &str) -> Self {
-        match s.trim().to_lowercase().as_str() {
-            "3d" => Self::Days3,
-            "1w" => Self::Week1,
-            "2w" => Self::Week2,
-            "1m" => Self::Month1,
-            _ => Self::Never,
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("3d") {
+            Self::Days3
+        } else if trimmed.eq_ignore_ascii_case("1w") {
+            Self::Week1
+        } else if trimmed.eq_ignore_ascii_case("2w") {
+            Self::Week2
+        } else if trimmed.eq_ignore_ascii_case("1m") {
+            Self::Month1
+        } else {
+            Self::Never
         }
     }
 
-    pub fn as_db_str(self) -> &'static str {
+    pub const fn as_db_str(self) -> &'static str {
         match self {
             Self::Never => "never",
             Self::Days3 => "3d",
@@ -213,7 +244,7 @@ impl CleanupInterval {
         }
     }
 
-    pub fn as_days(self) -> Option<i64> {
+    pub const fn as_days(self) -> Option<i64> {
         match self {
             Self::Never => None,
             Self::Days3 => Some(3),
@@ -224,6 +255,7 @@ impl CleanupInterval {
     }
 }
 
+/// Persisted user preferences and window/panel layout geometry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppSettings {
     pub theme: ThemeMode,
@@ -296,5 +328,38 @@ mod tests {
         assert_eq!(Language::from_windows_lang_id(0x0809), Language::En);
         assert_eq!(Language::from_windows_lang_id(0x040c), Language::En);
     }
-}
 
+    #[test]
+    fn test_db_enum_roundtrips() {
+        for mode in [
+            ThemeMode::Light,
+            ThemeMode::Sepia,
+            ThemeMode::DarkSlate,
+            ThemeMode::DarkWarm,
+        ] {
+            assert_eq!(ThemeMode::from_db(mode.as_db_str()), mode);
+        }
+        assert_eq!(ThemeMode::from_db("  SEPIA "), ThemeMode::Sepia);
+        assert_eq!(ThemeMode::from_db("unknown"), ThemeMode::DarkSlate);
+
+        for interval in [
+            UpdateInterval::Manual,
+            UpdateInterval::Min15,
+            UpdateInterval::Min30,
+            UpdateInterval::Hour1,
+            UpdateInterval::Hour3,
+        ] {
+            assert_eq!(UpdateInterval::from_db(interval.as_db_str()), interval);
+        }
+
+        for cleanup in [
+            CleanupInterval::Never,
+            CleanupInterval::Days3,
+            CleanupInterval::Week1,
+            CleanupInterval::Week2,
+            CleanupInterval::Month1,
+        ] {
+            assert_eq!(CleanupInterval::from_db(cleanup.as_db_str()), cleanup);
+        }
+    }
+}

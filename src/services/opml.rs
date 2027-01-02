@@ -7,9 +7,10 @@ use anyhow::{Context, Result};
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 
-use crate::db::Database;
+use crate::db::{Database, OpmlExportFeed};
 use crate::services::fetcher::is_safe_http_url;
 
+/// Flattened feed record extracted from an OPML 2.0 subscription file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpmlFeed {
     pub title: String,
@@ -18,13 +19,26 @@ pub struct OpmlFeed {
     pub folder_name: Option<String>,
 }
 
-/// Exports all folders and feeds to an OPML 2.0 XML document.
+/// Writes a single self-closing `<outline type="rss" .../>` entry into an OPML document.
+fn write_feed_outline(writer: &mut Writer<Cursor<Vec<u8>>>, feed: &OpmlExportFeed) -> Result<()> {
+    let mut feed_el = BytesStart::new("outline");
+    feed_el.push_attribute(("type", "rss"));
+    feed_el.push_attribute(("text", feed.title.as_str()));
+    feed_el.push_attribute(("title", feed.title.as_str()));
+    feed_el.push_attribute(("xmlUrl", feed.feed_url.as_str()));
+    feed_el.push_attribute(("htmlUrl", feed.site_url.as_str()));
+    writer.write_event(Event::Empty(feed_el))?;
+    Ok(())
+}
+
+/// Exports all folders and feeds to an indented OPML 2.0 XML document.
 pub fn export_to_opml(db: &Database, filepath: &Path) -> Result<()> {
     let export = db.get_opml_export_data()?;
     let folders = export.folders;
     let feeds = export.feeds;
 
-    let mut by_folder: HashMap<i64, Vec<_>> = HashMap::new();
+    // Partition feeds once by folder_id so writing stays O(F + N)
+    let mut by_folder: HashMap<i64, Vec<OpmlExportFeed>> = HashMap::with_capacity(folders.len());
     let mut ungrouped = Vec::new();
     for feed in feeds {
         if let Some(fid) = feed.folder_id {
@@ -59,28 +73,16 @@ pub fn export_to_opml(db: &Database, filepath: &Path) -> Result<()> {
 
         if let Some(list) = by_folder.get(folder_id) {
             for feed in list {
-                let mut feed_el = BytesStart::new("outline");
-                feed_el.push_attribute(("type", "rss"));
-                feed_el.push_attribute(("text", feed.title.as_str()));
-                feed_el.push_attribute(("title", feed.title.as_str()));
-                feed_el.push_attribute(("xmlUrl", feed.feed_url.as_str()));
-                feed_el.push_attribute(("htmlUrl", feed.site_url.as_str()));
-                writer.write_event(Event::Empty(feed_el))?;
+                write_feed_outline(&mut writer, feed)?;
             }
         }
 
         writer.write_event(Event::End(BytesEnd::new("outline")))?;
     }
 
-    // 2. Ungrouped feeds
+    // 2. Ungrouped top-level feeds
     for feed in &ungrouped {
-        let mut feed_el = BytesStart::new("outline");
-        feed_el.push_attribute(("type", "rss"));
-        feed_el.push_attribute(("text", feed.title.as_str()));
-        feed_el.push_attribute(("title", feed.title.as_str()));
-        feed_el.push_attribute(("xmlUrl", feed.feed_url.as_str()));
-        feed_el.push_attribute(("htmlUrl", feed.site_url.as_str()));
-        writer.write_event(Event::Empty(feed_el))?;
+        write_feed_outline(&mut writer, feed)?;
     }
 
     writer.write_event(Event::End(BytesEnd::new("body")))?;
@@ -92,13 +94,15 @@ pub fn export_to_opml(db: &Database, filepath: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Parses an OPML subscription file into a flat list of feeds with optional folder names.
+/// Reads and parses an OPML subscription file into a flat list of safe HTTP(S) feeds.
 pub fn import_from_opml(filepath: &Path) -> Result<Vec<OpmlFeed>> {
     let raw = fs::read_to_string(filepath)
         .with_context(|| format!("Failed to read OPML file {}", filepath.display()))?;
     parse_opml_str(&raw)
 }
 
+/// Streaming OPML parser using zero-allocation ASCII tag/attribute matching and a folder stack
+/// so nested folder outlines resolve cleanly to each feed's immediate parent folder.
 pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -110,10 +114,11 @@ pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_lowercase();
-                if name == "body" {
+                let tag = e.name();
+                let name = tag.as_ref();
+                if name.eq_ignore_ascii_case(b"body") {
                     in_body = true;
-                } else if in_body && name == "outline" {
+                } else if in_body && name.eq_ignore_ascii_case(b"outline") {
                     let (xml_url, html_url, title) = extract_outline_attrs(&e);
                     if xml_url.is_empty() {
                         folder_stack.push(if title.is_empty() { None } else { Some(title) });
@@ -124,8 +129,7 @@ pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
                 }
             }
             Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_lowercase();
-                if in_body && name == "outline" {
+                if in_body && e.name().as_ref().eq_ignore_ascii_case(b"outline") {
                     let (xml_url, html_url, title) = extract_outline_attrs(&e);
                     if !xml_url.is_empty() {
                         push_opml_feed(&mut items, &folder_stack, xml_url, html_url, title);
@@ -133,10 +137,11 @@ pub fn parse_opml_str(xml: &str) -> Result<Vec<OpmlFeed>> {
                 }
             }
             Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_lowercase();
-                if name == "body" {
+                let tag = e.name();
+                let name = tag.as_ref();
+                if name.eq_ignore_ascii_case(b"body") {
                     in_body = false;
-                } else if in_body && name == "outline" {
+                } else if in_body && name.eq_ignore_ascii_case(b"outline") {
                     folder_stack.pop();
                 }
             }
@@ -156,6 +161,7 @@ fn push_opml_feed(
     html_url: String,
     title: String,
 ) {
+    // Reject non-HTTP(S) schemes (e.g. file://, javascript:) before touching the database
     if !is_safe_http_url(&xml_url) {
         return;
     }
@@ -184,19 +190,23 @@ fn extract_outline_attrs(e: &BytesStart<'_>) -> (String, String, String) {
     let mut text = String::new();
 
     for attr in e.attributes().flatten() {
-        let key = String::from_utf8_lossy(attr.key.as_ref()).to_lowercase();
+        let key = attr.key.as_ref();
         let val = attr
             .unescape_value()
             .map_or_default(|v| v.trim().to_string());
         if val.is_empty() {
             continue;
         }
-        match key.as_str() {
-            "xmlurl" | "url" if xml_url.is_empty() => xml_url = val,
-            "htmlurl" if html_url.is_empty() => html_url = val,
-            "title" if title.is_empty() => title = val,
-            "text" if text.is_empty() => text = val,
-            _ => {}
+        if (key.eq_ignore_ascii_case(b"xmlurl") || key.eq_ignore_ascii_case(b"url"))
+            && xml_url.is_empty()
+        {
+            xml_url = val;
+        } else if key.eq_ignore_ascii_case(b"htmlurl") && html_url.is_empty() {
+            html_url = val;
+        } else if key.eq_ignore_ascii_case(b"title") && title.is_empty() {
+            title = val;
+        } else if key.eq_ignore_ascii_case(b"text") && text.is_empty() {
+            text = val;
         }
     }
 
@@ -231,4 +241,3 @@ mod tests {
         assert_eq!(feeds[1].folder_name, None);
     }
 }
-

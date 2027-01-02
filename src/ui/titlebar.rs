@@ -7,9 +7,10 @@ use gpui::{
     img, point, px, quadratic, svg,
 };
 
-use crate::services::i18n::{APP_NAME, tr, tr_fmt};
+use crate::services::i18n::{APP_NAME, fmt0, t};
 use crate::services::updater::{CURRENT_VERSION, UpdateInfo};
 use crate::ui::app::{UpdateStatus, ValsRssApp};
+use crate::ui::components::render_update_progress_bar;
 use crate::ui::theme::Theme;
 use crate::ui::tooltip::{ActiveTooltip, TooltipPlacement};
 
@@ -91,6 +92,30 @@ fn render_update_action_btn(
             this.start_update_install(info.clone(), cx);
         }))
         .child(label)
+}
+
+fn render_update_progress_pill(
+    version: &str,
+    progress_pct: u8,
+    theme: &'static Theme,
+) -> impl IntoElement {
+    update_pill_shell("update-pill-progress", theme.toast_border, 14.0, 6.5, 10.0, theme)
+        .child(
+            svg()
+                .path("icons/sparkles.svg")
+                .size(px(14.0))
+                .text_color(theme.accent)
+                .flex_shrink_0(),
+        )
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text_main)
+                .whitespace_nowrap()
+                .child(format!("v{version}")),
+        )
+        .child(render_update_progress_bar(progress_pct, Some(136.0), theme))
 }
 
 fn render_update_dismiss_btn(
@@ -286,7 +311,7 @@ impl ValsRssApp {
                             )
                             .child(Self::tooltip_probe(
                                 "titlebar-mark-all-read-btn",
-                                tr(lang, "mark_all_read"),
+                                t(lang).mark_all_read,
                                 TooltipPlacement::BottomRight,
                                 cx,
                             )),
@@ -332,7 +357,7 @@ impl ValsRssApp {
                             )
                             .child(Self::tooltip_probe(
                                 "titlebar-search-btn",
-                                tr(lang, "search_tooltip"),
+                                t(lang).search_tooltip,
                                 TooltipPlacement::BottomRight,
                                 cx,
                             ))
@@ -377,7 +402,7 @@ impl ValsRssApp {
                             )
                             .child(Self::tooltip_probe(
                                 "titlebar-settings-btn",
-                                tr(lang, "settings_title"),
+                                t(lang).settings_title,
                                 TooltipPlacement::BottomRight,
                                 cx,
                             )),
@@ -513,14 +538,15 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
+        let s = t(lang);
 
         let pill_body = match &self.update_status {
             UpdateStatus::Hidden => div().into_any_element(),
             UpdateStatus::Available(info) => {
                 let btn_label = if info.download_url.is_some() {
-                    tr(lang, "update_install_btn")
+                    s.update_install_btn
                 } else {
-                    tr(lang, "update_open_release_btn")
+                    s.update_open_release_btn
                 };
                 update_pill_shell("update-pill-available", theme.toast_border, 14.0, 6.0, 8.0, theme)
                     .child(
@@ -542,11 +568,11 @@ impl ValsRssApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.open_update_notes_modal(cx);
                             }))
-                            .child(tr_fmt(lang, "update_available", &info.version)),
+                            .child(fmt0(s.update_available, &info.version)),
                     )
                     .child(render_update_notes_btn(
                         "update-pill-notes-btn",
-                        tr(lang, "update_release_notes_btn"),
+                        s.update_release_notes_btn,
                         theme,
                         cx,
                     ))
@@ -561,65 +587,12 @@ impl ValsRssApp {
                     .into_any_element()
             }
             UpdateStatus::Downloading { info, progress_pct } => {
-                let pct = *progress_pct;
-                let fill_w = (f32::from(pct) / 100.0) * 76.0;
-                update_pill_shell("update-pill-downloading", theme.toast_border, 16.0, 7.0, 10.0, theme)
-                    .child(
-                        svg()
-                            .path("icons/download.svg")
-                            .size(px(14.0))
-                            .text_color(theme.accent)
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text_main)
-                            .whitespace_nowrap()
-                            .child(tr_fmt(lang, "update_downloading", &info.version)),
-                    )
-                    .child(
-                        div()
-                            .w(px(76.0))
-                            .h(px(5.0))
-                            .rounded_full()
-                            .bg(theme.bg_input)
-                            .border_1()
-                            .border_color(theme.border_glass)
-                            .overflow_hidden()
-                            .child(div().h_full().w(px(fill_w)).rounded_full().bg(theme.accent)),
-                    )
-                    .child(
-                        div()
-                            .min_w(px(30.0))
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.accent)
-                            .child(format!("{pct}%")),
-                    )
-                    .into_any_element()
+                render_update_progress_pill(&info.version, *progress_pct, theme).into_any_element()
             }
             UpdateStatus::Installing { version } => {
-                update_pill_shell("update-pill-installing", theme.toast_border, 16.0, 7.0, 8.0, theme)
-                    .child(
-                        svg()
-                            .path("icons/rotate.svg")
-                            .size(px(14.0))
-                            .text_color(theme.accent)
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text_main)
-                            .whitespace_nowrap()
-                            .child(tr_fmt(lang, "update_installing", version)),
-                    )
-                    .into_any_element()
+                render_update_progress_pill(version, 100, theme).into_any_element()
             }
-            UpdateStatus::Failed { info, error_key } => {
+            UpdateStatus::Failed { info, error } => {
                 update_pill_shell("update-pill-failed", theme.danger_border, 14.0, 6.0, 8.0, theme)
                     .child(
                         div()
@@ -628,17 +601,17 @@ impl ValsRssApp {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.danger)
                             .truncate()
-                            .child(tr(lang, error_key)),
+                            .child(error.message(lang)),
                     )
                     .child(render_update_notes_btn(
                         "update-pill-err-notes-btn",
-                        tr(lang, "update_release_notes_btn"),
+                        s.update_release_notes_btn,
                         theme,
                         cx,
                     ))
                     .child(render_update_action_btn(
                         "update-pill-retry-btn",
-                        tr(lang, "update_retry_btn"),
+                        s.update_retry_btn,
                         info.clone(),
                         theme,
                         cx,

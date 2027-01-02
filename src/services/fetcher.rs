@@ -18,6 +18,8 @@ const APP_USER_AGENT: &str = "Val's RSS Reader/1.0 (Mozilla/5.0 compatible)";
 const MAX_FEED_BYTES: usize = 10 * 1024 * 1024; // 10 MB safety cap for RSS/Atom XML
 const MAX_FAVICON_BYTES: usize = 1024 * 1024; // 1 MB safety cap for favicons
 
+/// Builds the shared `reqwest::Client` tuned for concurrent RSS/Atom & media fetches:
+/// short connect/request timeouts, keep-alive connection pooling, and a 5-hop redirect cap.
 pub fn build_http_client() -> Client {
     Client::builder()
         .timeout(Duration::from_secs(8))
@@ -349,53 +351,7 @@ fn extract_articles_from_feed(feed_id: i64, parsed: &feed_rs::model::Feed) -> Ve
             .or(entry.updated)
             .map_or(now_ts, |dt| dt.timestamp());
 
-        // Extract thumbnail image URL: media:thumbnail -> media:content -> image enclosure -> HTML <img>
-        let mut image_url: Option<String> = None;
-        for media in &entry.media {
-            if let Some(thumb) = media
-                .thumbnails
-                .first()
-                .filter(|t| is_safe_http_url(&t.image.uri))
-            {
-                image_url = Some(thumb.image.uri.clone());
-                break;
-            }
-            for mc in &media.content {
-                if let Some(url) = &mc.url {
-                    let url_str = url.as_str();
-                    let is_img = is_safe_http_url(url_str)
-                        && (mc
-                            .content_type
-                            .as_ref()
-                            .is_some_and(|ct| ct.ty().as_str() == "image")
-                            || url_looks_like_image(url_str));
-                    if is_img {
-                        image_url = Some(url.to_string());
-                        break;
-                    }
-                }
-            }
-            if image_url.is_some() {
-                break;
-            }
-        }
-        if image_url.is_none() {
-            for link_item in &entry.links {
-                let is_enclosure_img = is_safe_http_url(&link_item.href)
-                    && (link_item
-                        .media_type
-                        .as_deref()
-                        .is_some_and(|m| m.starts_with("image/"))
-                        || url_looks_like_image(&link_item.href));
-                if is_enclosure_img {
-                    image_url = Some(link_item.href.clone());
-                    break;
-                }
-            }
-        }
-        if image_url.is_none() && !content.is_empty() {
-            image_url = extract_first_image_url(&content);
-        }
+        let image_url = extract_entry_image_url(entry, &content);
 
         out.push(NewArticle {
             feed_id,
@@ -411,6 +367,52 @@ fn extract_articles_from_feed(feed_id: i64, parsed: &feed_rs::model::Feed) -> Ve
     }
 
     out
+}
+
+/// Resolves the best preview thumbnail URL for a feed entry in strict priority order:
+/// 1. `media:thumbnail` -> 2. `media:content` image -> 3. image enclosure link -> 4. first HTML `<img>`.
+fn extract_entry_image_url(entry: &feed_rs::model::Entry, content: &str) -> Option<String> {
+    for media in &entry.media {
+        if let Some(thumb) = media
+            .thumbnails
+            .first()
+            .filter(|t| is_safe_http_url(&t.image.uri))
+        {
+            return Some(thumb.image.uri.clone());
+        }
+        for mc in &media.content {
+            if let Some(url) = &mc.url {
+                let url_str = url.as_str();
+                let is_img = is_safe_http_url(url_str)
+                    && (mc
+                        .content_type
+                        .as_ref()
+                        .is_some_and(|ct| ct.ty().as_str() == "image")
+                        || url_looks_like_image(url_str));
+                if is_img {
+                    return Some(url.to_string());
+                }
+            }
+        }
+    }
+
+    for link_item in &entry.links {
+        let is_enclosure_img = is_safe_http_url(&link_item.href)
+            && (link_item
+                .media_type
+                .as_deref()
+                .is_some_and(|m| m.starts_with("image/"))
+                || url_looks_like_image(&link_item.href));
+        if is_enclosure_img {
+            return Some(link_item.href.clone());
+        }
+    }
+
+    if !content.is_empty() {
+        return extract_first_image_url(content);
+    }
+
+    None
 }
 
 fn url_looks_like_image(u: &str) -> bool {

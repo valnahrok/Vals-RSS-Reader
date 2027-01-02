@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::models::{Feed, SidebarFilter};
-use crate::services::i18n::tr;
+use crate::services::i18n::t;
 use crate::ui::app::ValsRssApp;
 use crate::ui::components::render_unread_badge;
 use crate::ui::scrollbar::VerticalScrollbar;
@@ -97,7 +97,7 @@ impl ValsRssApp {
                                         div()
                                             .text_size(px(13.5))
                                             .truncate()
-                                            .child(tr(lang, "all_articles")),
+                                            .child(t(lang).all_articles),
                                     ),
                             )
                             .when(self.global_counts.unread > 0, |el| {
@@ -122,7 +122,7 @@ impl ValsRssApp {
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.text_dim)
-                                    .child(tr(lang, "feeds_header").to_uppercase()),
+                                    .child(t(lang).feeds_header.to_uppercase()),
                             )
                             .child(
                                 div()
@@ -149,7 +149,7 @@ impl ValsRssApp {
                                     )
                                     .child(Self::tooltip_probe(
                                         "sidebar-quick-add-folder",
-                                        tr(lang, "add_folder_tooltip"),
+                                        t(lang).add_folder_tooltip,
                                         TooltipPlacement::BottomRight,
                                         cx,
                                     )),
@@ -289,7 +289,7 @@ impl ValsRssApp {
                                                                     SharedString::from(format!(
                                                                         "fld-add-{folder_id}"
                                                                     )),
-                                                                    tr(lang, "add_feed_tooltip"),
+                                                                    t(lang).add_feed_tooltip,
                                                                     TooltipPlacement::BottomRight,
                                                                     cx,
                                                                 )),
@@ -327,7 +327,7 @@ impl ValsRssApp {
                                                                     SharedString::from(format!(
                                                                         "fld-ren-{folder_id}"
                                                                     )),
-                                                                    tr(lang, "context_rename_folder"),
+                                                                    t(lang).context_rename_folder,
                                                                     TooltipPlacement::BottomRight,
                                                                     cx,
                                                                 )),
@@ -364,7 +364,7 @@ impl ValsRssApp {
                                                                     SharedString::from(format!(
                                                                         "fld-del-{folder_id}"
                                                                     )),
-                                                                    tr(lang, "context_delete_folder"),
+                                                                    t(lang).context_delete_folder,
                                                                     TooltipPlacement::BottomRight,
                                                                     cx,
                                                                 )),
@@ -412,7 +412,7 @@ impl ValsRssApp {
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.text_dim)
-                                .child(tr(lang, "ungrouped_header").to_uppercase()),
+                                .child(t(lang).ungrouped_header.to_uppercase()),
                         )
                         .children(ungrouped_rows)
                     }),
@@ -465,17 +465,17 @@ impl ValsRssApp {
                                     .size(px(14.0))
                                     .text_color(theme.add_feed_text),
                             )
-                            .child(tr(lang, "add_feed_tooltip")),
+                            .child(t(lang).add_feed_tooltip),
                     )
                     .child({
                         let refresh_tooltip = if is_fetching {
                             if self.fetching_message.is_empty() {
-                                SharedString::from(tr(lang, "refreshing"))
+                                SharedString::from(t(lang).refreshing)
                             } else {
                                 SharedString::from(self.fetching_message.clone())
                             }
                         } else {
-                            SharedString::from(tr(lang, "refresh"))
+                            SharedString::from(t(lang).refresh)
                         };
 
                         div()

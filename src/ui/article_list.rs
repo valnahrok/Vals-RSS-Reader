@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::models::ArticleTabFilter;
 use crate::services::html_parser::format_relative_pub_date;
-use crate::services::i18n::tr;
+use crate::services::i18n::t;
 use crate::ui::app::ValsRssApp;
 use crate::ui::scrollbar::VerticalScrollbar;
 use crate::ui::theme::Theme;
@@ -61,6 +61,7 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
+        let s = t(lang);
         let active_tab = self.tab_filter;
         let now_ts = chrono::Utc::now().timestamp();
         let is_empty = self.articles.is_empty() && !self.is_loading_articles;
@@ -101,7 +102,7 @@ impl ValsRssApp {
                             .gap(px(2.0))
                             .child(render_tab_button(
                                 "tab-all",
-                                tr(lang, "tab_all"),
+                                s.tab_all,
                                 ArticleTabFilter::All,
                                 active_tab == ArticleTabFilter::All,
                                 theme,
@@ -109,7 +110,7 @@ impl ValsRssApp {
                             ))
                             .child(render_tab_button(
                                 "tab-unread",
-                                tr(lang, "tab_unread"),
+                                s.tab_unread,
                                 ArticleTabFilter::Unread,
                                 active_tab == ArticleTabFilter::Unread,
                                 theme,
@@ -117,7 +118,7 @@ impl ValsRssApp {
                             ))
                             .child(render_tab_button(
                                 "tab-starred",
-                                tr(lang, "tab_starred"),
+                                s.tab_starred,
                                 ArticleTabFilter::Starred,
                                 active_tab == ArticleTabFilter::Starred,
                                 theme,
@@ -148,7 +149,7 @@ impl ValsRssApp {
                     .child(
                         div()
                             .text_size(px(13.5))
-                            .child(tr(lang, "no_articles_found")),
+                            .child(s.no_articles_found),
                     )
                     .into_any_element()
             } else {
@@ -189,6 +190,7 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = self.settings.language;
+        let s = t(lang);
 
         // Virtual tail slot: "Load more articles" pagination button (uniform row height)
         if idx == self.articles.len() {
@@ -219,7 +221,7 @@ impl ValsRssApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.load_more_articles(cx);
                         }))
-                        .child(tr(lang, "load_more_articles")),
+                        .child(s.load_more_articles),
                 )
                 .into_any_element();
         }

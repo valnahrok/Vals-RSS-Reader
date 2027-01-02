@@ -10,7 +10,7 @@ use crate::services::fetcher::open_external_url;
 use crate::services::html_parser::{
     ArticleBlock, InlineSpan, extract_youtube_video_id, is_youtube_url,
 };
-use crate::services::i18n::tr;
+use crate::services::i18n::t;
 use crate::services::image_cache::ImageState;
 use crate::ui::app::ValsRssApp;
 use crate::ui::scrollbar::VerticalScrollbar;
@@ -51,7 +51,7 @@ impl ValsRssApp {
                     div()
                         .text_size(px(14.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .child(tr(lang, "placeholder_select_article")),
+                        .child(t(lang).placeholder_select_article),
                 )
                 .into_any_element();
         };
@@ -157,7 +157,7 @@ impl ValsRssApp {
                                     )
                                     .child(Self::tooltip_probe(
                                         "viewer-btn-delete",
-                                        tr(lang, "tooltip_delete"),
+                                        t(lang).tooltip_delete,
                                         TooltipPlacement::BottomRight,
                                         cx,
                                     )),
@@ -203,9 +203,9 @@ impl ValsRssApp {
                                     .child(Self::tooltip_probe(
                                         "viewer-btn-star",
                                         if art_is_starred {
-                                            tr(lang, "tooltip_star_remove")
+                                            t(lang).tooltip_star_remove
                                         } else {
-                                            tr(lang, "tooltip_star_add")
+                                            t(lang).tooltip_star_add
                                         },
                                         TooltipPlacement::BottomRight,
                                         cx,
@@ -241,9 +241,9 @@ impl ValsRssApp {
                                     .child(Self::tooltip_probe(
                                         "viewer-btn-read",
                                         if art_is_read {
-                                            tr(lang, "tooltip_unread_mark")
+                                            t(lang).tooltip_unread_mark
                                         } else {
-                                            tr(lang, "tooltip_read_mark")
+                                            t(lang).tooltip_read_mark
                                         },
                                         TooltipPlacement::BottomRight,
                                         cx,
@@ -274,7 +274,7 @@ impl ValsRssApp {
                                     )
                                     .child(Self::tooltip_probe(
                                         "viewer-btn-browser",
-                                        tr(lang, "tooltip_browser"),
+                                        t(lang).tooltip_browser,
                                         TooltipPlacement::BottomRight,
                                         cx,
                                     )),
@@ -409,7 +409,7 @@ impl ValsRssApp {
                                                         .text_size(px(12.5))
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(gpui::white())
-                                                        .child(tr(lang, "youtube_watch_btn")),
+                                                        .child(t(lang).youtube_watch_btn),
                                                 ),
                                         ),
                                 )

@@ -224,3 +224,48 @@ where
         }))
         .child(label)
 }
+
+/// Compact, theme-aware download progress bar shared by the floating update pill,
+/// the Release Notes modal, and the Settings → Update tab while an update is running.
+pub fn render_update_progress_bar(
+    progress_pct: u8,
+    bar_width: Option<f32>,
+    theme: &'static Theme,
+) -> impl IntoElement {
+    let pct = progress_pct.min(100);
+    let fill_ratio = (f32::from(pct) / 100.0).clamp(0.03, 1.0);
+    let track = div()
+        .h(px(6.0))
+        .rounded_full()
+        .bg(theme.bg_input)
+        .border_1()
+        .border_color(theme.border_glass)
+        .overflow_hidden()
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(fill_ratio))
+                .rounded_full()
+                .bg(theme.accent),
+        );
+
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .when(bar_width.is_none(), gpui::Styled::w_full)
+        .child(match bar_width {
+            Some(w) => track.w(px(w)).flex_shrink_0(),
+            None => track.flex_1().min_w(px(80.0)),
+        })
+        .child(
+            div()
+                .flex_shrink_0()
+                .w(px(34.0))
+                .text_right()
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.accent)
+                .child(format!("{pct}%")),
+        )
+}

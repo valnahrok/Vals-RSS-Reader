@@ -5,24 +5,23 @@ use std::time::Duration;
 
 use reqwest::Client;
 use reqwest::header::ACCEPT;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use url::Url;
 
 use crate::models::Language;
+use crate::services::i18n::t;
 
 /// Current application version taken directly from `Cargo.toml` (single source of truth).
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const GITHUB_RELEASES_LIST_URL: &str =
-    "https://api.github.com/repos/valnahrok/Vals-RSS-Reader/releases?per_page=10";
+const GITHUB_LATEST_RELEASE_URL: &str =
+    "https://api.github.com/repos/valnahrok/Vals-RSS-Reader/releases/latest";
 const GITHUB_RELEASES_PAGE_URL: &str = "https://github.com/valnahrok/Vals-RSS-Reader/releases";
-const MAX_RELEASE_JSON_BYTES: usize = 1024 * 1024; // 1 MB safety cap for release API JSON
+const MAX_RELEASE_JSON_BYTES: usize = 512 * 1024; // 512 KB safety cap for release API JSON
 const MAX_INSTALLER_BYTES: usize = 150 * 1024 * 1024; // 150 MB safety cap
 const MIN_INSTALLER_BYTES: usize = 512 * 1024; // 512 KB sanity floor for a real installer
-const MAX_CACHED_RELEASES: usize = 10;
 const WRITE_BUFFER_BYTES: usize = 256 * 1024; // 256 KB buffered disk writes
 const UPDATE_FILE_PREFIX: &str = "vRSS_update_";
-const PATCHNOTES_FILENAME: &str = "patchnotes.json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateInfo {
@@ -31,22 +30,6 @@ pub struct UpdateInfo {
     pub download_url: Option<String>,
     pub installer_size: u64,
     pub release_notes: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CachedReleaseNote {
-    pub tag_name: String,
-    pub name: String,
-    #[serde(default)]
-    pub published_at: String,
-    #[serde(default)]
-    pub body: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpdateCheckOutcome {
-    pub latest_update: Option<UpdateInfo>,
-    pub patchnotes: Vec<CachedReleaseNote>,
 }
 
 /// Typed, localizable errors produced during update checking, downloading, or silent launch.
@@ -63,16 +46,17 @@ pub enum UpdateError {
 }
 
 impl UpdateError {
-    /// Returns the `i18n::tr` key for displaying this error cleanly in German or English.
-    pub const fn i18n_key(self) -> &'static str {
+    /// Returns the localized user-facing error message from `locales/*.json`.
+    pub const fn message(self, lang: Language) -> &'static str {
+        let s = t(lang);
         match self {
-            Self::CheckFailed => "update_check_failed",
-            Self::NoInstallerAsset => "update_err_no_asset",
-            Self::UntrustedSource | Self::InvalidInstaller => "update_err_invalid_file",
-            Self::DownloadFailed => "update_err_download",
-            Self::SizeLimitExceeded => "update_err_size_limit",
-            Self::DiskIo => "update_err_io",
-            Self::LaunchCancelled => "update_err_launch",
+            Self::CheckFailed => s.update_check_failed,
+            Self::NoInstallerAsset => s.update_err_no_asset,
+            Self::UntrustedSource | Self::InvalidInstaller => s.update_err_invalid_file,
+            Self::DownloadFailed => s.update_err_download,
+            Self::SizeLimitExceeded => s.update_err_size_limit,
+            Self::DiskIo => s.update_err_io,
+            Self::LaunchCancelled => s.update_err_launch,
         }
     }
 }
@@ -81,11 +65,7 @@ impl UpdateError {
 struct GitHubRelease {
     tag_name: String,
     #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
     html_url: String,
-    #[serde(default)]
-    published_at: Option<String>,
     #[serde(default)]
     body: Option<String>,
     #[serde(default)]
@@ -147,7 +127,7 @@ pub fn strip_inline_markdown(input: &str) -> String {
     out
 }
 
-/// Extracts the language-specific section when a release body contains `## Deutsch` / `## English`
+/// Extracts the language-specific section if a release body contains `## Deutsch` / `## English`
 /// headings; otherwise returns the full release notes unchanged.
 pub fn localized_release_notes(notes: &str, lang: Language) -> String {
     let mut en_lines: Vec<&str> = Vec::new();
@@ -228,54 +208,6 @@ pub fn format_installer_mb(bytes: u64, lang: Language) -> String {
     }
 }
 
-/// Built-in fallback changelog entry for offline use before the first GitHub release sync.
-pub fn builtin_current_patchnote() -> CachedReleaseNote {
-    CachedReleaseNote {
-        tag_name: format!("v{CURRENT_VERSION}"),
-        name: format!("Release {CURRENT_VERSION}"),
-        published_at: String::new(),
-        body: concat!(
-            "## Deutsch\n",
-            "- Neuer **Release-Notes**-Button direkt in der Update-Pill sowie ein zentriertes, scrollbares Patchnotes-Modal im Design der App\n",
-            "- Das „Aktuell“-Banner im Update-Tab bleibt nicht mehr dauerhaft nach dem Start stehen, sondern erscheint nur noch nach einer manuellen Prüfung\n\n",
-            "## English\n",
-            "- Added a **Release Notes** button directly to the Update Pill along with a centered, scrollable patch notes modal styled for all four themes\n",
-            "- Fixed the \"Up to date\" banner in Settings → Update staying visible permanently after startup; it now appears only after a manual update check"
-        )
-        .to_string(),
-    }
-}
-
-/// Loads cached release patch notes from `<app_dir>/patchnotes.json` with a strict size cap.
-pub fn load_cached_patchnotes(app_dir: &Path) -> Vec<CachedReleaseNote> {
-    let file = app_dir.join(PATCHNOTES_FILENAME);
-    if fs::metadata(&file).is_ok_and(|m| m.len() <= MAX_RELEASE_JSON_BYTES as u64)
-        && let Ok(raw) = fs::read_to_string(&file)
-        && let Ok(mut parsed) = serde_json::from_str::<Vec<CachedReleaseNote>>(&raw)
-        && !parsed.is_empty()
-    {
-        parsed.truncate(MAX_CACHED_RELEASES);
-        return parsed;
-    }
-    vec![builtin_current_patchnote()]
-}
-
-/// Atomically persists cached release patch notes to `<app_dir>/patchnotes.json`.
-fn save_cached_patchnotes(app_dir: &Path, notes: &[CachedReleaseNote]) -> std::io::Result<()> {
-    fs::create_dir_all(app_dir)?;
-    let file = app_dir.join(PATCHNOTES_FILENAME);
-    let tmp = app_dir.join("patchnotes.json.tmp");
-    let capped = &notes[..notes.len().min(MAX_CACHED_RELEASES)];
-    let json = serde_json::to_string_pretty(capped)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    fs::write(&tmp, &json)?;
-    if fs::rename(&tmp, &file).is_err() {
-        fs::write(&file, &json)?;
-        let _ = fs::remove_file(&tmp);
-    }
-    Ok(())
-}
-
 /// Verifies that a URL uses strictly HTTPS on GitHub's official release/asset hosts.
 fn is_trusted_github_url(raw: &str) -> bool {
     Url::parse(raw.trim()).is_ok_and(|u| {
@@ -344,13 +276,7 @@ fn sanitize_release_notes(raw: Option<String>) -> String {
         .to_string()
 }
 
-fn extract_release_date(raw: Option<&str>) -> String {
-    raw.and_then(|s| s.get(..10))
-        .filter(|d| d.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
-        .map_or_else(String::new, str::to_string)
-}
-
-fn select_update_from_release(release: &GitHubRelease, current_version: &str) -> Option<UpdateInfo> {
+fn select_update_from_release(release: GitHubRelease, current_version: &str) -> Option<UpdateInfo> {
     if release.draft || release.prerelease {
         return None;
     }
@@ -363,7 +289,7 @@ fn select_update_from_release(release: &GitHubRelease, current_version: &str) ->
     }
 
     let release_url = if is_trusted_github_url(&release.html_url) {
-        release.html_url.clone()
+        release.html_url
     } else {
         GITHUB_RELEASES_PAGE_URL.to_string()
     };
@@ -373,7 +299,7 @@ fn select_update_from_release(release: &GitHubRelease, current_version: &str) ->
         None => (None, 0),
     };
 
-    let release_notes = sanitize_release_notes(release.body.clone());
+    let release_notes = sanitize_release_notes(release.body);
 
     Some(UpdateInfo {
         version,
@@ -384,49 +310,11 @@ fn select_update_from_release(release: &GitHubRelease, current_version: &str) ->
     })
 }
 
-fn evaluate_releases(releases: Vec<GitHubRelease>, current_version: &str) -> UpdateCheckOutcome {
-    let latest_update = releases
-        .iter()
-        .filter_map(|r| select_update_from_release(r, current_version))
-        .max_by_key(|info| parse_semver(&info.version));
-
-    let patchnotes = releases
-        .into_iter()
-        .filter(|r| !r.draft && !r.prerelease)
-        .filter_map(|r| {
-            let body = sanitize_release_notes(r.body);
-            if body.is_empty() && parse_semver(&r.tag_name).is_none() {
-                return None;
-            }
-            let title = r
-                .name
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| r.tag_name.clone(), str::to_string);
-            Some(CachedReleaseNote {
-                tag_name: r.tag_name,
-                name: title,
-                published_at: extract_release_date(r.published_at.as_deref()),
-                body,
-            })
-        })
-        .take(MAX_CACHED_RELEASES)
-        .collect();
-
-    UpdateCheckOutcome {
-        latest_update,
-        patchnotes,
-    }
-}
-
-/// Queries GitHub Releases in a single API request, returning both the highest newer
-/// stable release (if any) and the recent changelog history for local caching.
-async fn check_for_update_and_patchnotes(
-    client: &Client,
-) -> Result<UpdateCheckOutcome, UpdateError> {
+/// Queries GitHub Releases (`releases/latest`) for a newer stable release than `CURRENT_VERSION`.
+/// Returns `Ok(Some(UpdateInfo))` when a newer version is available, or `Ok(None)` if up to date.
+pub async fn check_for_update(client: &Client) -> Result<Option<UpdateInfo>, UpdateError> {
     let mut resp = client
-        .get(GITHUB_RELEASES_LIST_URL)
+        .get(GITHUB_LATEST_RELEASE_URL)
         .header(ACCEPT, "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .timeout(Duration::from_secs(10))
@@ -440,10 +328,7 @@ async fn check_for_update_and_patchnotes(
 
     // 404 simply means no published GitHub Release exists yet -> treat cleanly as up to date
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(UpdateCheckOutcome {
-            latest_update: None,
-            patchnotes: Vec::new(),
-        });
+        return Ok(None);
     }
 
     if !resp.status().is_success() {
@@ -458,7 +343,7 @@ async fn check_for_update_and_patchnotes(
 
     let mut bytes = Vec::with_capacity(
         resp.content_length()
-            .map_or(16 * 1024, |l| (l as usize).min(MAX_RELEASE_JSON_BYTES)),
+            .map_or(8 * 1024, |l| (l as usize).min(MAX_RELEASE_JSON_BYTES)),
     );
     while let Some(chunk) = resp.chunk().await.map_err(|_| UpdateError::CheckFailed)? {
         if bytes.len().saturating_add(chunk.len()) > MAX_RELEASE_JSON_BYTES {
@@ -467,27 +352,10 @@ async fn check_for_update_and_patchnotes(
         bytes.extend_from_slice(&chunk);
     }
 
-    let releases: Vec<GitHubRelease> =
+    let release: GitHubRelease =
         serde_json::from_slice(&bytes).map_err(|_| UpdateError::CheckFailed)?;
 
-    Ok(evaluate_releases(releases, CURRENT_VERSION))
-}
-
-/// Fetches GitHub releases and atomically persists any returned patch notes to `<app_dir>/patchnotes.json`
-/// off the async executor thread.
-pub async fn sync_updates_and_patchnotes(
-    client: &Client,
-    app_dir: PathBuf,
-) -> Result<UpdateCheckOutcome, UpdateError> {
-    let outcome = check_for_update_and_patchnotes(client).await?;
-    if !outcome.patchnotes.is_empty() {
-        let notes_to_save = outcome.patchnotes.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = save_cached_patchnotes(&app_dir, &notes_to_save);
-        })
-        .await;
-    }
-    Ok(outcome)
+    Ok(select_update_from_release(release, CURRENT_VERSION))
 }
 
 /// Downloads the installer executable into `%TEMP%` with live percentage progress callbacks,
@@ -746,52 +614,34 @@ mod tests {
     }
 
     #[test]
-    fn test_evaluate_releases_extracts_patchnotes_and_latest() {
-        let releases = vec![
-            GitHubRelease {
-                tag_name: "v1.1.0".into(),
-                name: Some("Release 1.1.0".into()),
-                html_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/tag/v1.1.0".into(),
-                published_at: Some("2027-01-05T12:00:00Z".into()),
-                body: Some("## What's New\n- **Fast** `updater`".into()),
-                draft: false,
-                prerelease: false,
-                assets: vec![GitHubAsset {
-                    name: "vRSS_1.1.0_x64.exe".into(),
-                    browser_download_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/download/v1.1.0/vRSS_1.1.0_x64.exe".into(),
-                    size: 9_100_000,
-                }],
-            },
-            GitHubRelease {
-                tag_name: "v1.2.0-beta".into(),
-                name: Some("Beta".into()),
-                html_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/tag/v1.2.0-beta".into(),
-                published_at: Some("2027-01-06T12:00:00Z".into()),
-                body: Some("Beta".into()),
-                draft: false,
-                prerelease: true,
-                assets: vec![],
-            },
-            GitHubRelease {
-                tag_name: "release".into(),
-                name: Some("Release 1.0".into()),
-                html_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/tag/release".into(),
-                published_at: Some("2026-12-29T14:34:53Z".into()),
-                body: None,
-                draft: false,
-                prerelease: false,
-                assets: vec![],
-            },
-        ];
+    fn test_select_update_from_release_ignores_prerelease_and_older() {
+        let rel = GitHubRelease {
+            tag_name: "v1.1.0".into(),
+            html_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/tag/v1.1.0".into(),
+            body: Some("## What's New\n- **Fast** `updater`".into()),
+            draft: false,
+            prerelease: false,
+            assets: vec![GitHubAsset {
+                name: "vRSS_1.1.0_x64.exe".into(),
+                browser_download_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/download/v1.1.0/vRSS_1.1.0_x64.exe".into(),
+                size: 9_100_000,
+            }],
+        };
 
-        let outcome = evaluate_releases(releases, "1.0.5");
-        assert_eq!(outcome.patchnotes.len(), 1);
-        assert_eq!(outcome.patchnotes[0].tag_name, "v1.1.0");
-        assert_eq!(outcome.patchnotes[0].published_at, "2027-01-05");
-        let latest = outcome.latest_update.expect("should detect v1.1.0");
+        let latest = select_update_from_release(rel, "1.0.9").expect("should detect v1.1.0");
         assert_eq!(latest.version, "1.1.0");
         assert_eq!(latest.installer_size, 9_100_000);
         assert!(latest.release_notes.contains("Fast"));
+
+        let prerelease = GitHubRelease {
+            tag_name: "v1.2.0-beta".into(),
+            html_url: "https://github.com/valnahrok/Vals-RSS-Reader/releases/tag/v1.2.0-beta".into(),
+            body: Some("Beta".into()),
+            draft: false,
+            prerelease: true,
+            assets: vec![],
+        };
+        assert!(select_update_from_release(prerelease, "1.0.9").is_none());
     }
 
     #[test]

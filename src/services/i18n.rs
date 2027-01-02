@@ -1,24 +1,25 @@
 use crate::models::{CleanupInterval, Language, UpdateInterval};
 use crate::services::updater::CURRENT_VERSION;
 
+include!(concat!(env!("OUT_DIR"), "/i18n_generated.rs"));
+
 pub const APP_NAME: &str = "Val's RSS Reader";
 pub const SUPPORT_URL: &str = "https://ko-fi.com/valnahrok";
 
+/// Zero-allocation compile-time static locale table backed by `locales/*.json`.
+#[inline]
+pub const fn t(lang: Language) -> &'static Strings {
+    strings(lang)
+}
+
+/// Replaces `{0}` cleanly in a localized template string.
+#[inline]
+pub fn fmt0(template: &str, arg0: &str) -> String {
+    template.replace("{0}", arg0)
+}
+
 pub fn app_version_label() -> String {
     format!("Version {CURRENT_VERSION}")
-}
-
-/// Returns a localized static UI string for the given key.
-pub fn tr(lang: Language, key: &'static str) -> &'static str {
-    match lang {
-        Language::De => tr_de(key),
-        Language::En => tr_en(key),
-    }
-}
-
-/// Formats a localized string containing `{0}` placeholder.
-pub fn tr_fmt(lang: Language, key: &'static str, arg0: &str) -> String {
-    tr(lang, key).replace("{0}", arg0)
 }
 
 pub fn format_byte_size(bytes: u64, lang: Language) -> String {
@@ -43,320 +44,68 @@ pub fn format_byte_size(bytes: u64, lang: Language) -> String {
 }
 
 pub fn interval_label(lang: Language, interval: UpdateInterval) -> &'static str {
+    let s = t(lang);
     match interval {
-        UpdateInterval::Manual => tr(lang, "interval_manual"),
-        UpdateInterval::Min15 => tr(lang, "interval_15m"),
-        UpdateInterval::Min30 => tr(lang, "interval_30m"),
-        UpdateInterval::Hour1 => tr(lang, "interval_1h"),
-        UpdateInterval::Hour3 => tr(lang, "interval_3h"),
+        UpdateInterval::Manual => s.interval_manual,
+        UpdateInterval::Min15 => s.interval_15m,
+        UpdateInterval::Min30 => s.interval_30m,
+        UpdateInterval::Hour1 => s.interval_1h,
+        UpdateInterval::Hour3 => s.interval_3h,
     }
 }
 
 pub fn cleanup_label(lang: Language, cleanup: CleanupInterval) -> &'static str {
+    let s = t(lang);
     match cleanup {
-        CleanupInterval::Never => tr(lang, "cleanup_never"),
-        CleanupInterval::Days3 => tr(lang, "cleanup_3d"),
-        CleanupInterval::Week1 => tr(lang, "cleanup_1w"),
-        CleanupInterval::Week2 => tr(lang, "cleanup_2w"),
-        CleanupInterval::Month1 => tr(lang, "cleanup_1m"),
+        CleanupInterval::Never => s.cleanup_never,
+        CleanupInterval::Days3 => s.cleanup_3d,
+        CleanupInterval::Week1 => s.cleanup_1w,
+        CleanupInterval::Week2 => s.cleanup_2w,
+        CleanupInterval::Month1 => s.cleanup_1m,
     }
 }
 
-#[allow(clippy::match_same_arms)]
-fn tr_de(key: &'static str) -> &'static str {
-    match key {
-        "all_articles" => "Alle Feeds",
-        "mark_all_read" => "Alle als gelesen markieren",
-        "feeds_header" => "Feeds",
-        "ungrouped_header" => "Ungruppiert",
-        "add_feed_tooltip" => "Feed hinzufügen",
-        "add_folder_tooltip" => "Ordner hinzufügen",
-        "create_folder_title" => "Ordner erstellen",
-        "create_folder_label" => "Name des neuen Ordners:",
-        "duplicate_folder_warning" => "Ein Ordner mit diesem Namen existiert bereits.",
-        "rename_folder_title" => "Ordner umbenennen",
-        "rename_folder_label" => "Neuer Name des Ordners:",
-        "delete_folder_title" => "Ordner löschen",
-        "delete_folder_confirm" => "Möchten Sie den Ordner '{0}' wirklich löschen? Die enthaltenen Feeds bleiben erhalten.",
-        "delete_feed_title" => "Feed löschen",
-        "delete_feed_confirm" => "Möchten Sie den Feed '{0}' wirklich löschen?",
-        "context_rename_folder" => "Ordner umbenennen",
-        "context_delete_folder" => "Ordner löschen",
-        "search_placeholder" => "Feeds suchen...",
-        "search_tooltip" => "Feeds suchen",
-        "tab_all" => "Alle",
-        "tab_unread" => "Ungelesen",
-        "tab_starred" => "Favoriten",
-        "placeholder_select_article" => "Wählen Sie einen Artikel aus, um ihn zu lesen",
-        "tooltip_browser" => "Im Browser öffnen",
-        "tooltip_delete" => "Artikel löschen",
-        "tooltip_star_add" => "Favorit hinzufügen",
-        "tooltip_star_remove" => "Favorit entfernen",
-        "tooltip_read_mark" => "Als gelesen markieren",
-        "tooltip_unread_mark" => "Als ungelesen markieren",
-        "settings_title" => "Einstellungen",
-        "settings_options_tab" => "Allgemein",
-        "settings_update_tab" => "Update",
-        "settings_info_tab" => "Info",
-        "settings_theme" => "Design",
-        "settings_language" => "Sprache",
-        "settings_update_interval" => "Aktualisierungsintervall",
-        "settings_auto_mark_read" => "Artikel automatisch als gelesen markieren",
-        "settings_cleanup_interval" => "Automatisch Feeds löschen",
-        "settings_confirm_delete_feed" => "Bestätigung beim Löschen von Feeds anzeigen",
-        "settings_desktop_notifications" => "Windows-Benachrichtigungen bei neuen Artikeln anzeigen",
-        "settings_autostart" => "Mit Windows starten (Autostart)",
-        "win_notify_title" => "Neuer Lesestoff:",
-        "win_notify_body_single" => "1 neuer Artikel wurde veröffentlicht.",
-        "win_notify_body_multi" => "{0} neue Artikel wurden veröffentlicht.",
-        "settings_support" => "❤️ Unterstützen",
-        "settings_author" => "Entwickelt mit ❤️ von Valnahrok",
-        "interval_manual" => "Manuell",
-        "interval_15m" => "alle 15 Minuten",
-        "interval_30m" => "alle 30 Minuten",
-        "interval_1h" => "jede Stunde",
-        "interval_3h" => "alle 3 Stunden",
-        "cleanup_never" => "Nie",
-        "cleanup_3d" => "Älter als 3 Tage",
-        "cleanup_1w" => "Älter als 1 Woche",
-        "cleanup_2w" => "Älter als 2 Wochen",
-        "cleanup_1m" => "Älter als 1 Monat",
-        "btn_delete" => "Löschen",
-        "settings_feeds_tab" => "Feeds",
-        "settings_folders_tab" => "Ordner",
-        "settings_opml_title" => "OPML-Feeds",
-        "folder_new_placeholder" => "Neuer Ordner Name",
-        "folder_create_btn" => "Erstellen",
-        "no_feeds_message" => "Keine Feeds vorhanden.",
-        "no_folders_message" => "Keine Ordner vorhanden.",
-        "folder_none" => "Kein Ordner",
-        "settings_move_folder_label" => "Ordner auswählen:",
-        "add_feed_url_label" => "Geben Sie die URL des RSS- oder Atom-Feeds ein:",
-        "add_feed_custom_title_label" => "Name (optional):",
-        "add_feed_custom_title_placeholder" => "Mein Feed Name",
-        "add_feed_folder_label" => "In Ordner ablegen (optional):",
-        "add_feed_submit_btn" => "Hinzufügen",
-        "add_feed_loading" => "Lade...",
-        "add_feed_url_required" => "Bitte geben Sie eine URL ein.",
-        "btn_cancel" => "Abbrechen",
-        "btn_save" => "Speichern",
-        "folder_placeholder" => "z.B. Nachrichten, Tech, Finanzen",
-        "theme_light" => "Hell",
-        "theme_sepia" => "Sepia",
-        "theme_dark_slate" => "Slate",
-        "theme_dark_warm" => "Sepia Dunkel",
-        "settings_opml_import" => "Importieren",
-        "settings_opml_export" => "Exportieren",
-        "settings_database_title" => "Datenbank",
-        "settings_database_import" => "Importieren",
-        "settings_database_export" => "Exportieren",
-        "settings_database_delete" => "Löschen",
-        "import_database_title" => "Datenbank importieren",
-        "import_database_confirm" => "Möchten Sie die Datenbank aus '{0}' wirklich importieren? Alle aktuellen Feeds, Ordner und Artikel werden dabei ersetzt.",
-        "btn_import" => "Importieren",
-        "delete_database_title" => "Datenbank löschen",
-        "delete_database_confirm" => "Möchten Sie die gesamte Datenbank wirklich löschen? Alle abonnierten Feeds, Ordner, Artikel und der Bilder-Cache werden unwiderruflich entfernt.",
-        "toast_db_imported" => "Datenbank erfolgreich importiert.",
-        "toast_db_exported" => "Datenbank erfolgreich exportiert.",
-        "toast_db_cleared" => "Datenbank wurde erfolgreich gelöscht.",
-        "refresh" => "Feeds Aktualisieren",
-        "refreshing" => "Aktualisiere...",
-        "load_more_articles" => "Weitere Artikel laden",
-        "no_articles_found" => "Keine Artikel gefunden",
-        "toast_mark_all_read" => "Alle als gelesen markiert.",
-        "toast_folder_created" => "Ordner erstellt.",
-        "toast_folder_renamed" => "Ordner umbenannt.",
-        "toast_folder_deleted" => "Ordner gelöscht.",
-        "toast_feed_renamed" => "Feed umbenannt.",
-        "toast_feed_deleted" => "Feed entfernt.",
-        "toast_feed_moved" => "Feed verschoben.",
-        "toast_feed_added" => "Feed '{0}' erfolgreich hinzugefügt.",
-        "toast_settings_saved" => "Einstellungen gespeichert.",
-        "toast_sync_done_new" => "Fertig. {0} neue Artikel geladen.",
-        "toast_sync_done_none" => "Feeds sind auf dem neuesten Stand.",
-        "toast_opml_exported" => "Feeds erfolgreich exportiert.",
-        "toast_opml_imported" => "{0} neue Feeds erfolgreich importiert.",
-        "toast_opml_already_exists" => "Alle Feeds aus OPML sind bereits abonniert.",
-        "err_feed_exists" => "Dieser Feed existiert bereits.",
-        "err_opml_empty" => "Keine Feeds im OPML-Dokument gefunden.",
-        "youtube_watch_btn" => "Auf YouTube ansehen",
-        "update_available" => "Update v{0} verfügbar",
-        "update_install_btn" => "Jetzt installieren",
-        "update_open_release_btn" => "Release öffnen",
-        "update_release_notes_btn" => "Release Notes",
-        "update_whats_new" => "Neuerungen (Release Notes)",
-        "update_later_btn" => "Später",
-        "update_downloading" => "Lade Update v{0}...",
-        "update_installing" => "Installiere Update v{0}...",
-        "update_retry_btn" => "Erneut versuchen",
-        "update_check_btn" => "Nach Updates suchen",
-        "update_checking" => "Suche nach Updates...",
-        "update_up_to_date_ver" => "Du nutzt bereits die neueste Version (v{0}).",
-        "update_tab_title" => "App-Aktualisierung",
-        "update_tab_desc" => "Prüfe auf neue Versionen von Val's RSS Reader und sieh dir die gespeicherten Patchnotes an.",
-        "update_installed_lbl" => "Installiert:",
-        "update_install_restart_btn" => "Aktualisieren & neu starten",
-        "update_patchnotes_title" => "Gespeicherte Patchnotes",
-        "update_no_notes" => "Für dieses Release wurden keine detaillierten Release Notes hinterlegt.",
-        "update_badge_current" => "Aktuell",
-        "update_badge_new" => "Neu",
-        "update_check_failed" => "Update-Prüfung fehlgeschlagen.",
-        "update_err_no_asset" => "Kein Windows-Installer im Release gefunden.",
-        "update_err_invalid_file" => "Ungültige Update-Datei.",
-        "update_err_download" => "Update-Download fehlgeschlagen.",
-        "update_err_size_limit" => "Update-Datei überschreitet das Größenlimit.",
-        "update_err_io" => "Update-Datei konnte nicht gespeichert werden.",
-        "update_err_launch" => "Update-Installation wurde abgebrochen.",
-        _ => key,
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn locale_json_files_have_matching_keys_and_bounded_patchnotes() {
+        let en_raw = include_str!("../../locales/en.json");
+        let de_raw = include_str!("../../locales/de.json");
+        let en: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(en_raw).expect("valid en.json");
+        let de: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(de_raw).expect("valid de.json");
+
+        let en_keys: BTreeSet<&str> = en.keys().map(String::as_str).collect();
+        let de_keys: BTreeSet<&str> = de.keys().map(String::as_str).collect();
+        assert_eq!(en_keys, de_keys, "en.json and de.json keys must match 1:1");
+
+        for (k, v) in &en {
+            if k == "patchnotes" {
+                continue;
+            }
+            let s = v.as_str().expect("string value in en.json");
+            assert!(!s.trim().is_empty(), "empty value in en.json for key {k}");
+        }
+        for (k, v) in &de {
+            if k == "patchnotes" {
+                continue;
+            }
+            let s = v.as_str().expect("string value in de.json");
+            assert!(!s.trim().is_empty(), "empty value in de.json for key {k}");
+        }
+
+        let en_notes = patchnotes(Language::En);
+        let de_notes = patchnotes(Language::De);
+        assert!(!en_notes.is_empty() && en_notes.len() <= 5);
+        assert_eq!(en_notes.len(), de_notes.len());
+        for (e, d) in en_notes.iter().zip(de_notes.iter()) {
+            assert_eq!(e.tag, d.tag);
+            assert!(!e.items.is_empty() && !d.items.is_empty());
+        }
     }
 }
-
-#[allow(clippy::match_same_arms)]
-fn tr_en(key: &'static str) -> &'static str {
-    match key {
-        "all_articles" => "All Feeds",
-        "mark_all_read" => "Mark all as read",
-        "feeds_header" => "Feeds",
-        "ungrouped_header" => "Ungrouped",
-        "add_feed_tooltip" => "Add Feed",
-        "add_folder_tooltip" => "Add Folder",
-        "create_folder_title" => "Create Folder",
-        "create_folder_label" => "Name of new folder:",
-        "duplicate_folder_warning" => "A folder with this name already exists.",
-        "rename_folder_title" => "Rename Folder",
-        "rename_folder_label" => "New name of the folder:",
-        "delete_folder_title" => "Delete Folder",
-        "delete_folder_confirm" => "Do you really want to delete the folder '{0}'? The contained feeds will be preserved.",
-        "delete_feed_title" => "Delete Feed",
-        "delete_feed_confirm" => "Do you really want to delete the feed '{0}'?",
-        "context_rename_folder" => "Rename Folder",
-        "context_delete_folder" => "Delete Folder",
-        "search_placeholder" => "Search feeds...",
-        "search_tooltip" => "Search feeds",
-        "tab_all" => "All",
-        "tab_unread" => "Unread",
-        "tab_starred" => "Starred",
-        "placeholder_select_article" => "Select an article to read it",
-        "tooltip_browser" => "Open in browser",
-        "tooltip_delete" => "Delete article",
-        "tooltip_star_add" => "Add to favorites",
-        "tooltip_star_remove" => "Remove from favorites",
-        "tooltip_read_mark" => "Mark as read",
-        "tooltip_unread_mark" => "Mark as unread",
-        "settings_title" => "Settings",
-        "settings_options_tab" => "General",
-        "settings_update_tab" => "Update",
-        "settings_info_tab" => "About",
-        "settings_theme" => "Theme",
-        "settings_language" => "Language",
-        "settings_update_interval" => "Refresh Interval",
-        "settings_auto_mark_read" => "Automatically mark articles as read",
-        "settings_cleanup_interval" => "Automatic delete feeds",
-        "settings_confirm_delete_feed" => "Show confirmation when deleting feeds",
-        "settings_desktop_notifications" => "Show Windows notifications for new articles",
-        "settings_autostart" => "Start automatically with Windows",
-        "win_notify_title" => "Transmission Received:",
-        "win_notify_body_single" => "1 new article has been published.",
-        "win_notify_body_multi" => "{0} new articles have been published.",
-        "settings_support" => "❤️ Support",
-        "settings_author" => "Developed with ❤️ by Valnahrok",
-        "interval_manual" => "Manual",
-        "interval_15m" => "every 15 minutes",
-        "interval_30m" => "every 30 minutes",
-        "interval_1h" => "every hour",
-        "interval_3h" => "every 3 hours",
-        "cleanup_never" => "Never",
-        "cleanup_3d" => "older than 3 days",
-        "cleanup_1w" => "older than 1 week",
-        "cleanup_2w" => "older than 2 weeks",
-        "cleanup_1m" => "older than 1 month",
-        "btn_delete" => "Delete",
-        "settings_feeds_tab" => "Feeds",
-        "settings_folders_tab" => "Folders",
-        "settings_opml_title" => "OPML Feeds",
-        "folder_new_placeholder" => "New Folder Name",
-        "folder_create_btn" => "Create",
-        "no_feeds_message" => "No feeds available.",
-        "no_folders_message" => "No folders available.",
-        "folder_none" => "No Folder",
-        "settings_move_folder_label" => "Select Folder:",
-        "add_feed_url_label" => "Enter the RSS or Atom feed URL:",
-        "add_feed_custom_title_label" => "Title (optional):",
-        "add_feed_custom_title_placeholder" => "My Feed Title",
-        "add_feed_folder_label" => "Assign to folder (optional):",
-        "add_feed_submit_btn" => "Add Feed",
-        "add_feed_loading" => "Loading...",
-        "add_feed_url_required" => "Please enter a valid URL.",
-        "btn_cancel" => "Cancel",
-        "btn_save" => "Save",
-        "folder_placeholder" => "e.g. News, Technology, Finance",
-        "theme_light" => "Light",
-        "theme_sepia" => "Sepia",
-        "theme_dark_slate" => "Slate",
-        "theme_dark_warm" => "Sepia Dark",
-        "settings_opml_import" => "Import",
-        "settings_opml_export" => "Export",
-        "settings_database_title" => "Database",
-        "settings_database_import" => "Import",
-        "settings_database_export" => "Export",
-        "settings_database_delete" => "Delete",
-        "import_database_title" => "Import Database",
-        "import_database_confirm" => "Do you really want to import the database from '{0}'? All current feeds, folders, and articles will be replaced.",
-        "btn_import" => "Import",
-        "delete_database_title" => "Delete Database",
-        "delete_database_confirm" => "Do you really want to delete the entire database? All subscribed feeds, folders, articles, and the image cache will be permanently removed.",
-        "toast_db_imported" => "Database imported successfully.",
-        "toast_db_exported" => "Database exported successfully.",
-        "toast_db_cleared" => "Database cleared successfully.",
-        "refresh" => "Refresh Feeds",
-        "refreshing" => "Refreshing...",
-        "load_more_articles" => "Load more articles",
-        "no_articles_found" => "No articles found",
-        "toast_mark_all_read" => "All articles marked as read.",
-        "toast_folder_created" => "Folder created.",
-        "toast_folder_renamed" => "Folder renamed.",
-        "toast_folder_deleted" => "Folder deleted.",
-        "toast_feed_renamed" => "Feed renamed.",
-        "toast_feed_deleted" => "Feed removed.",
-        "toast_feed_moved" => "Feed moved.",
-        "toast_feed_added" => "Feed '{0}' added successfully.",
-        "toast_settings_saved" => "Settings saved.",
-        "toast_sync_done_new" => "Done. {0} new articles loaded.",
-        "toast_sync_done_none" => "Feeds are up to date.",
-        "toast_opml_exported" => "Feeds exported successfully.",
-        "toast_opml_imported" => "{0} new feeds imported successfully.",
-        "toast_opml_already_exists" => "All feeds from OPML are already subscribed.",
-        "err_feed_exists" => "This feed already exists.",
-        "err_opml_empty" => "No feeds found in OPML document.",
-        "youtube_watch_btn" => "Watch on YouTube",
-        "update_available" => "Update v{0} available",
-        "update_install_btn" => "Update now",
-        "update_open_release_btn" => "Open release",
-        "update_release_notes_btn" => "Release Notes",
-        "update_whats_new" => "What's New (Release Notes)",
-        "update_later_btn" => "Later",
-        "update_downloading" => "Downloading v{0}...",
-        "update_installing" => "Installing v{0}...",
-        "update_retry_btn" => "Retry",
-        "update_check_btn" => "Check for updates",
-        "update_checking" => "Checking for updates...",
-        "update_up_to_date_ver" => "You are already running the latest version (v{0}).",
-        "update_tab_title" => "App Update",
-        "update_tab_desc" => "Check for new versions of Val's RSS Reader and view saved patch notes.",
-        "update_installed_lbl" => "Installed:",
-        "update_install_restart_btn" => "Update & Restart",
-        "update_patchnotes_title" => "Saved Patch Notes",
-        "update_no_notes" => "No detailed release notes were provided for this release.",
-        "update_badge_current" => "Current",
-        "update_badge_new" => "New",
-        "update_check_failed" => "Update check failed.",
-        "update_err_no_asset" => "No Windows installer found in release.",
-        "update_err_invalid_file" => "Invalid update installer file.",
-        "update_err_download" => "Update download failed.",
-        "update_err_size_limit" => "Update file exceeds size limit.",
-        "update_err_io" => "Could not save update file.",
-        "update_err_launch" => "Update installation was cancelled.",
-        _ => key,
-    }
-}
-

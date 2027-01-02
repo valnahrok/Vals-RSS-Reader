@@ -444,10 +444,12 @@ impl Database {
         s
     }
 
+    /// Returns a cheap clone of the in-memory cached settings (zero SQLite round-trips).
     pub fn settings(&self) -> AppSettings {
         self.settings_cache.read().clone()
     }
 
+    /// Persists all settings in a single atomic SQLite transaction and refreshes the in-memory cache.
     pub fn save_settings(&self, new_settings: &AppSettings) -> Result<()> {
         *self.settings_cache.write() = new_settings.clone();
 
@@ -457,44 +459,36 @@ impl Database {
             let mut stmt = tx.prepare_cached(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
             )?;
-            stmt.execute(params!["theme", new_settings.theme.as_db_str()])?;
-            stmt.execute(params!["language", new_settings.language.as_db_str()])?;
-            stmt.execute(params![
-                "update_interval",
-                new_settings.update_interval.as_db_str()
-            ])?;
-            stmt.execute(params![
-                "auto_mark_read",
-                if new_settings.auto_mark_read { "true" } else { "false" }
-            ])?;
-            stmt.execute(params![
-                "cleanup_interval",
-                new_settings.cleanup_interval.as_db_str()
-            ])?;
-            stmt.execute(params![
-                "confirm_delete_feed",
-                if new_settings.confirm_delete_feed { "true" } else { "false" }
-            ])?;
-            stmt.execute(params![
-                "desktop_notifications",
-                if new_settings.desktop_notifications { "true" } else { "false" }
-            ])?;
-            stmt.execute(params![
-                "sidebar_width",
-                (new_settings.sidebar_width.round() as i32).to_string()
-            ])?;
-            stmt.execute(params![
-                "list_width",
-                (new_settings.list_width.round() as i32).to_string()
-            ])?;
-            stmt.execute(params![
-                "window_width",
-                (new_settings.window_width.round() as i32).to_string()
-            ])?;
-            stmt.execute(params![
-                "window_height",
-                (new_settings.window_height.round() as i32).to_string()
-            ])?;
+
+            let str_entries: [(&str, &str); 7] = [
+                ("theme", new_settings.theme.as_db_str()),
+                ("language", new_settings.language.as_db_str()),
+                ("update_interval", new_settings.update_interval.as_db_str()),
+                ("auto_mark_read", bool_as_str(new_settings.auto_mark_read)),
+                ("cleanup_interval", new_settings.cleanup_interval.as_db_str()),
+                (
+                    "confirm_delete_feed",
+                    bool_as_str(new_settings.confirm_delete_feed),
+                ),
+                (
+                    "desktop_notifications",
+                    bool_as_str(new_settings.desktop_notifications),
+                ),
+            ];
+            for (key, value) in str_entries {
+                stmt.execute(params![key, value])?;
+            }
+
+            let layout_entries: [(&str, f32); 4] = [
+                ("sidebar_width", new_settings.sidebar_width),
+                ("list_width", new_settings.list_width),
+                ("window_width", new_settings.window_width),
+                ("window_height", new_settings.window_height),
+            ];
+            for (key, value) in layout_entries {
+                stmt.execute(params![key, (value.round() as i32).to_string()])?;
+            }
+
             if let Some(x) = new_settings.window_x {
                 stmt.execute(params!["window_x", (x.round() as i32).to_string()])?;
             }
@@ -878,33 +872,20 @@ impl Database {
         Ok(())
     }
 
+    /// Deletes a feed (cascading to its articles) and removes its cached favicon.
+    /// Returns all image URLs referenced by the deleted articles so the caller can
+    /// asynchronously purge unreferenced entries from the disk image cache.
     pub fn delete_feed(&self, feed_id: i64) -> Result<Vec<String>> {
         let favicon = self.favicons_dir().join(format!("{feed_id}.png"));
         let _ = fs::remove_file(favicon);
         let conn = self.conn.lock();
         let tx = conn.unchecked_transaction()?;
 
-        let mut candidate_urls = Vec::new();
-        {
-            let mut stmt = tx.prepare_cached(
-                "SELECT image_url, content, link FROM articles WHERE feed_id = ?1",
-            )?;
-            let rows = stmt.query_map(params![feed_id], |row| {
-                Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, String>(1).unwrap_or_default(),
-                    row.get::<_, String>(2).unwrap_or_default(),
-                ))
-            })?;
-            for row in rows.flatten() {
-                collect_article_image_urls(
-                    row.0.as_deref(),
-                    &row.1,
-                    &row.2,
-                    &mut candidate_urls,
-                );
-            }
-        }
+        let candidate_urls = Self::collect_article_images_by_param(
+            &tx,
+            "SELECT image_url, content, link FROM articles WHERE feed_id = ?1",
+            feed_id,
+        )?;
 
         {
             let mut stmt = tx.prepare_cached("DELETE FROM feeds WHERE id = ?1")?;
@@ -925,6 +906,8 @@ impl Database {
     // Articles
     // =========================================================================
 
+    /// Queries a page of lightweight article metadata (omitting full HTML bodies for speed)
+    /// filtered by optional feed, tab state, and escaped literal search query.
     pub fn get_articles_metadata(
         &self,
         feed_id: Option<i64>,
@@ -1084,6 +1067,8 @@ impl Database {
         Ok((unread as usize, starred as usize))
     }
 
+    /// Deletes an article, records its GUID in `deleted_articles` so future syncs will not
+    /// re-import it, and returns candidate image URLs for background cache pruning.
     pub fn delete_article(&self, article_id: i64) -> Result<Vec<String>> {
         let conn = self.conn.lock();
         let tx = conn.unchecked_transaction()?;
@@ -1121,32 +1106,18 @@ impl Database {
         Ok(candidate_urls)
     }
 
+    /// Deletes unstarred articles older than `max_age_days` and returns `(deleted_count, candidate_urls)`.
+    /// Starred articles are always preserved regardless of age.
     pub fn cleanup_old_articles(&self, max_age_days: i64) -> Result<(usize, Vec<String>)> {
         let threshold = chrono::Utc::now().timestamp() - (max_age_days * 86_400);
         let conn = self.conn.lock();
         let tx = conn.unchecked_transaction()?;
 
-        let mut candidate_urls = Vec::new();
-        {
-            let mut stmt = tx.prepare_cached(
-                "SELECT image_url, content, link FROM articles WHERE is_starred = 0 AND pub_date < ?1",
-            )?;
-            let rows = stmt.query_map(params![threshold], |row| {
-                Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, String>(1).unwrap_or_default(),
-                    row.get::<_, String>(2).unwrap_or_default(),
-                ))
-            })?;
-            for row in rows.flatten() {
-                collect_article_image_urls(
-                    row.0.as_deref(),
-                    &row.1,
-                    &row.2,
-                    &mut candidate_urls,
-                );
-            }
-        }
+        let candidate_urls = Self::collect_article_images_by_param(
+            &tx,
+            "SELECT image_url, content, link FROM articles WHERE is_starred = 0 AND pub_date < ?1",
+            threshold,
+        )?;
 
         let deleted = {
             let mut stmt = tx.prepare_cached(
@@ -1156,6 +1127,28 @@ impl Database {
         };
         tx.commit()?;
         Ok((deleted, candidate_urls))
+    }
+
+    /// Collects all thumbnail, inline `<img>`, and `YouTube` preview URLs from rows returned
+    /// by a single-parameter `SELECT image_url, content, link ...` query.
+    fn collect_article_images_by_param(
+        conn: &Connection,
+        sql: &str,
+        param: i64,
+    ) -> Result<Vec<String>> {
+        let mut candidate_urls = Vec::new();
+        let mut stmt = conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(params![param], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, String>(1).unwrap_or_default(),
+                row.get::<_, String>(2).unwrap_or_default(),
+            ))
+        })?;
+        for row in rows.flatten() {
+            collect_article_image_urls(row.0.as_deref(), &row.1, &row.2, &mut candidate_urls);
+        }
+        Ok(candidate_urls)
     }
 
     fn visit_referenced_article_images<F: FnMut(&str) -> bool>(conn: &Connection, mut visit: F) {
@@ -1218,6 +1211,7 @@ impl Database {
         self.filter_unreferenced_hashes(ImageCache::hash_urls(candidate_urls))
     }
 
+    /// Purges deletion tombstones older than 30 days so the `deleted_articles` table stays bounded.
     pub fn cleanup_deleted_guids(&self) -> Result<()> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
@@ -1226,6 +1220,11 @@ impl Database {
         stmt.execute([])?;
         Ok(())
     }
+}
+
+#[inline]
+const fn bool_as_str(value: bool) -> &'static str {
+    if value { "true" } else { "false" }
 }
 
 /// Escapes SQLite `LIKE` wildcard characters (`\`, `%`, `_`) so user search terms match literally.

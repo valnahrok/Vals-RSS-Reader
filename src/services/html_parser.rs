@@ -120,25 +120,38 @@ fn collect_plain_text(node: NodeRef<'_, Node>, out: &mut String) {
     }
 }
 
-/// Creates a clean word-boundary truncated snippet from plain text.
+/// Creates a clean word-boundary truncated snippet from plain text in a single `O(max_chars)` pass
+/// without scanning the rest of long articles or allocating an intermediate string.
 pub fn create_snippet(plain_text: &str, max_chars: usize) -> String {
     let trimmed = plain_text.trim();
-    if trimmed.chars().count() <= max_chars {
+    let Some((byte_cutoff, _)) = trimmed.char_indices().nth(max_chars) else {
         return trimmed.to_string();
-    }
-    let truncated: String = trimmed.chars().take(max_chars).collect();
-    if let Some((before_space, _)) = truncated.rsplit_once(' ')
-        && !before_space.is_empty()
-    {
-        return format!("{before_space}...");
-    }
-    format!("{truncated}...")
+    };
+    let slice = &trimmed[..byte_cutoff];
+    let prefix = match slice.rsplit_once(' ') {
+        Some((before_space, _)) if !before_space.is_empty() => before_space,
+        _ => slice,
+    };
+    let mut out = String::with_capacity(prefix.len() + 3);
+    out.push_str(prefix);
+    out.push_str("...");
+    out
 }
 
 /// Fast ASCII check to skip regex scanning on HTML fragments that contain no `<img>` tags.
 #[inline]
 fn contains_img_tag(html: &str) -> bool {
     contains_ascii_ignore_case(html, b"<img")
+}
+
+/// Decodes `&amp;` inside an extracted HTML attribute URL only when present.
+#[inline]
+fn decode_img_url(raw: &str) -> String {
+    if raw.contains("&amp;") {
+        raw.replace("&amp;", "&")
+    } else {
+        raw.to_string()
+    }
 }
 
 /// Extracts the first HTTP/HTTPS `<img src/data-src="...">` URL from HTML content.
@@ -150,16 +163,16 @@ pub fn extract_first_image_url(html: &str) -> Option<String> {
         if let Some(cap) = img_attr_src_regex().captures(tag.as_str())
             && let Some(m) = cap.get(1)
         {
-            let url = m.as_str().trim().replace("&amp;", "&");
-            if !url.is_empty() {
-                return Some(url);
+            let raw = m.as_str().trim();
+            if !raw.is_empty() {
+                return Some(decode_img_url(raw));
             }
         }
     }
     None
 }
 
-/// Fast regex extraction of all HTTP/HTTPS `<img src/data-src="...">` URLs for background
+/// Fast regex extraction of all unique HTTP/HTTPS `<img src/data-src="...">` URLs for background
 /// prefetching and cache cleanup.
 pub fn extract_all_image_urls(html: &str) -> Vec<String> {
     if !contains_img_tag(html) {
@@ -170,8 +183,12 @@ pub fn extract_all_image_urls(html: &str) -> Vec<String> {
     for tag in img_tag_regex().find_iter(html) {
         for cap in img_attr_src_regex().captures_iter(tag.as_str()) {
             if let Some(m) = cap.get(1) {
-                let url = m.as_str().trim().replace("&amp;", "&");
-                if !url.is_empty() && seen.insert(url.clone()) {
+                let raw = m.as_str().trim();
+                if raw.is_empty() {
+                    continue;
+                }
+                let url = decode_img_url(raw);
+                if seen.insert(url.clone()) {
                     urls.push(url);
                 }
             }

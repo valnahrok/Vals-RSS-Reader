@@ -1,16 +1,17 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, MouseButton, div, px, svg};
 
-use crate::services::i18n::{tr, tr_fmt};
+use crate::services::i18n::{fmt0, t};
 use crate::services::updater::{
     CURRENT_VERSION, UpdateInfo, format_installer_mb, localized_release_notes,
+    strip_inline_markdown,
 };
 use crate::ui::app::{ConfirmAction, FolderModalMode, OpenDropdown, UpdateStatus, ValsRssApp};
 use crate::ui::components::{
     DropdownSpec, render_cancel_button, render_dropdown, render_primary_button,
+    render_update_progress_bar,
 };
 use crate::ui::scrollbar::VerticalScrollbar;
-use crate::ui::settings::render_markdown_note_line;
 use crate::ui::theme::Theme;
 
 impl ValsRssApp {
@@ -52,14 +53,15 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
+        let s = t(lang);
         let is_busy = self.is_adding_feed;
         let selected_folder_label = self
             .add_feed_folder_id
             .and_then(|fid| self.folders.iter().find(|f| f.id == fid))
-            .map_or_else(|| tr(lang, "folder_none").to_string(), |f| f.name.to_string());
+            .map_or_else(|| s.folder_none.to_string(), |f| f.name.to_string());
 
         let mut folder_opts = vec![(
-            tr(lang, "folder_none").to_string(),
+            s.folder_none.to_string(),
             self.add_feed_folder_id.is_none(),
         )];
         let folder_ids: Vec<Option<i64>> = std::iter::once(None)
@@ -122,7 +124,7 @@ impl ValsRssApp {
                             .text_size(px(18.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.text_main)
-                            .child(tr(lang, "add_feed_tooltip")),
+                            .child(s.add_feed_tooltip),
                     )
                     // Body
                     .child(
@@ -141,7 +143,7 @@ impl ValsRssApp {
                                             .text_size(px(12.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.text_muted)
-                                            .child(tr(lang, "add_feed_url_label")),
+                                            .child(s.add_feed_url_label),
                                     )
                                     .child(self.add_feed_url_input.clone()),
                             )
@@ -155,7 +157,7 @@ impl ValsRssApp {
                                             .text_size(px(12.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.text_muted)
-                                            .child(tr(lang, "add_feed_custom_title_label")),
+                                            .child(s.add_feed_custom_title_label),
                                     )
                                     .child(self.add_feed_title_input.clone()),
                             )
@@ -169,7 +171,7 @@ impl ValsRssApp {
                                             .text_size(px(12.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.text_muted)
-                                            .child(tr(lang, "add_feed_folder_label")),
+                                            .child(s.add_feed_folder_label),
                                     )
                                     .child(render_dropdown(
                                         DropdownSpec {
@@ -217,7 +219,7 @@ impl ValsRssApp {
                             .gap(px(10.0))
                             .child(render_cancel_button(
                                 "add-feed-cancel",
-                                tr(lang, "btn_cancel"),
+                                s.btn_cancel,
                                 15.0,
                                 theme,
                                 cx,
@@ -252,9 +254,9 @@ impl ValsRssApp {
                                     })
                                     .when(is_busy, |el| el.opacity(0.6))
                                     .child(if is_busy {
-                                        tr(lang, "add_feed_loading")
+                                        s.add_feed_loading
                                     } else {
-                                        tr(lang, "add_feed_submit_btn")
+                                        s.add_feed_submit_btn
                                     }),
                             ),
                     ),
@@ -270,10 +272,10 @@ impl ValsRssApp {
         theme: &'static Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let lang = self.settings.language;
-        let (title_key, label_key) = match self.folder_modal_mode {
-            FolderModalMode::Create => ("create_folder_title", "create_folder_label"),
-            FolderModalMode::Rename(_) => ("rename_folder_title", "rename_folder_label"),
+        let s = t(self.settings.language);
+        let (title, label) = match self.folder_modal_mode {
+            FolderModalMode::Create => (s.create_folder_title, s.create_folder_label),
+            FolderModalMode::Rename(_) => (s.rename_folder_title, s.rename_folder_label),
         };
 
         div()
@@ -323,7 +325,7 @@ impl ValsRssApp {
                                     .text_size(px(18.0))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.text_main)
-                                    .child(tr(lang, title_key)),
+                                    .child(title),
                             )
                             .child(
                                 div()
@@ -358,7 +360,7 @@ impl ValsRssApp {
                                     .text_size(px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.text_muted)
-                                    .child(tr(lang, label_key)),
+                                    .child(label),
                             )
                             .child(self.folder_modal_input.clone()),
                     )
@@ -375,7 +377,7 @@ impl ValsRssApp {
                             .gap(px(10.0))
                             .child(render_cancel_button(
                                 "folder-modal-cancel",
-                                tr(lang, "btn_cancel"),
+                                s.btn_cancel,
                                 15.0,
                                 theme,
                                 cx,
@@ -386,7 +388,7 @@ impl ValsRssApp {
                             ))
                             .child(render_primary_button(
                                 "folder-modal-save",
-                                tr(lang, "btn_save"),
+                                s.btn_save,
                                 16.0,
                                 theme,
                                 cx,
@@ -406,30 +408,30 @@ impl ValsRssApp {
         theme: &'static Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let lang = self.settings.language;
+        let s = t(self.settings.language);
         let (title, body, confirm_label, is_destructive) = match action {
             ConfirmAction::DeleteFolder { name, .. } => (
-                tr(lang, "delete_folder_title"),
-                tr_fmt(lang, "delete_folder_confirm", name),
-                tr(lang, "btn_delete"),
+                s.delete_folder_title,
+                fmt0(s.delete_folder_confirm, name),
+                s.btn_delete,
                 true,
             ),
             ConfirmAction::DeleteFeed { title, .. } => (
-                tr(lang, "delete_feed_title"),
-                tr_fmt(lang, "delete_feed_confirm", title),
-                tr(lang, "btn_delete"),
+                s.delete_feed_title,
+                fmt0(s.delete_feed_confirm, title),
+                s.btn_delete,
                 true,
             ),
             ConfirmAction::ImportDatabase { filename, .. } => (
-                tr(lang, "import_database_title"),
-                tr_fmt(lang, "import_database_confirm", filename),
-                tr(lang, "btn_import"),
+                s.import_database_title,
+                fmt0(s.import_database_confirm, filename),
+                s.btn_import,
                 false,
             ),
             ConfirmAction::ResetDatabase => (
-                tr(lang, "delete_database_title"),
-                tr(lang, "delete_database_confirm").to_string(),
-                tr(lang, "btn_delete"),
+                s.delete_database_title,
+                s.delete_database_confirm.to_string(),
+                s.btn_delete,
                 true,
             ),
         };
@@ -499,7 +501,7 @@ impl ValsRssApp {
                             .gap(px(10.0))
                             .child(render_cancel_button(
                                 "confirm-cancel",
-                                tr(lang, "btn_cancel"),
+                                s.btn_cancel,
                                 15.0,
                                 theme,
                                 cx,
@@ -552,7 +554,8 @@ impl ValsRssApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let lang = self.settings.language;
-        let busy = self.is_update_busy();
+        let s = t(lang);
+        let download_pct = self.update_progress_pct();
         let size_label = format_installer_mb(info.installer_size, lang);
         let version_transition = format!("v{CURRENT_VERSION}  →  v{}", info.version);
         let localized = localized_release_notes(&info.release_notes, lang);
@@ -562,34 +565,16 @@ impl ValsRssApp {
             .filter(|l| !l.is_empty())
             .collect();
 
-        let status_banner = match &self.update_status {
-            UpdateStatus::Downloading {
-                info: dl_info,
-                progress_pct,
-            } => Some((
-                format!(
-                    "{} ({progress_pct}%)",
-                    tr_fmt(lang, "update_downloading", &dl_info.version)
-                ),
-                theme.accent,
-            )),
-            UpdateStatus::Installing { version } => {
-                Some((tr_fmt(lang, "update_installing", version), theme.accent))
-            }
-            UpdateStatus::Failed { error_key, .. } => {
-                Some((tr(lang, error_key).to_string(), theme.danger))
-            }
-            UpdateStatus::Hidden | UpdateStatus::Available(_) => None,
+        let error_msg = match &self.update_status {
+            UpdateStatus::Failed { error, .. } => Some(error.message(lang)),
+            _ => None,
         };
 
-        let install_label = if busy {
-            tr_fmt(lang, "update_installing", &info.version)
-        } else if info.download_url.is_some() {
-            tr(lang, "update_install_restart_btn").to_string()
+        let install_label = if info.download_url.is_some() {
+            s.update_install_restart_btn
         } else {
-            tr(lang, "update_open_release_btn").to_string()
+            s.update_open_release_btn
         };
-        let info_for_install = info.clone();
 
         div()
             .id("update-notes-backdrop")
@@ -666,7 +651,7 @@ impl ValsRssApp {
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(theme.text_main)
                                             .truncate()
-                                            .child(tr_fmt(lang, "update_available", &info.version)),
+                                            .child(fmt0(s.update_available, &info.version)),
                                     )
                                     .child(
                                         div()
@@ -710,7 +695,7 @@ impl ValsRssApp {
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.text_muted)
-                                    .child(tr(lang, "update_whats_new")),
+                                    .child(s.update_whats_new),
                             )
                             .child(
                                 div()
@@ -738,7 +723,7 @@ impl ValsRssApp {
                                                 div()
                                                     .text_size(px(12.0))
                                                     .text_color(theme.text_muted)
-                                                    .child(tr(lang, "update_no_notes"))
+                                                    .child(s.update_no_notes)
                                                     .into_any_element()
                                             } else {
                                                 div()
@@ -757,24 +742,24 @@ impl ValsRssApp {
                                         theme,
                                     )),
                             )
-                            .when_some(status_banner, |el, (msg, tone)| {
+                            .when_some(error_msg, |el, msg| {
                                 el.child(
                                     div()
                                         .w_full()
                                         .px(px(12.0))
                                         .py(px(8.5))
                                         .rounded(px(7.0))
-                                        .bg(tone.opacity(0.12))
+                                        .bg(theme.danger.opacity(0.12))
                                         .border_1()
-                                        .border_color(tone.opacity(0.45))
+                                        .border_color(theme.danger.opacity(0.45))
                                         .text_size(px(12.2))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(tone)
+                                        .text_color(theme.danger)
                                         .child(msg),
                                 )
                             }),
                     )
-                    // Footer
+                    // Footer: compact progress bar while downloading/installing, otherwise action buttons
                     .child(
                         div()
                             .px(px(20.0))
@@ -782,24 +767,33 @@ impl ValsRssApp {
                             .bg(theme.modal_footer_bg)
                             .border_t_1()
                             .border_color(theme.border_glass)
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(10.0))
-                            .child(
+                            .child(if let Some(pct) = download_pct {
                                 div()
-                                    .id("update-notes-later-btn")
-                                    .px(px(15.0))
-                                    .py(px(7.5))
-                                    .rounded(px(6.0))
-                                    .bg(theme.bg_input)
-                                    .border_1()
-                                    .border_color(theme.border_glass)
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme.text_muted)
-                                    .when(!busy, |el| {
-                                        el.cursor_pointer()
+                                    .w_full()
+                                    .py(px(5.0))
+                                    .child(render_update_progress_bar(pct, None, theme))
+                                    .into_any_element()
+                            } else {
+                                let info_for_install = info.clone();
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_end()
+                                    .gap(px(10.0))
+                                    .child(
+                                        div()
+                                            .id("update-notes-later-btn")
+                                            .px(px(15.0))
+                                            .py(px(7.5))
+                                            .rounded(px(6.0))
+                                            .bg(theme.bg_input)
+                                            .border_1()
+                                            .border_color(theme.border_glass)
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.text_muted)
+                                            .cursor_pointer()
                                             .hover(|h| {
                                                 h.bg(theme.bg_card_hover)
                                                     .text_color(theme.text_main)
@@ -807,27 +801,24 @@ impl ValsRssApp {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.close_update_notes_modal(cx);
                                             }))
-                                    })
-                                    .when(busy, |el| el.opacity(0.5))
-                                    .child(tr(lang, "update_later_btn")),
-                            )
-                            .child(
-                                div()
-                                    .id("update-notes-install-btn")
-                                    .px(px(16.0))
-                                    .py(px(7.5))
-                                    .rounded(px(6.0))
-                                    .bg(theme.add_feed_bg)
-                                    .border_1()
-                                    .border_color(theme.add_feed_border)
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.add_feed_text)
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(7.0))
-                                    .when(!busy, |el| {
-                                        el.cursor_pointer()
+                                            .child(s.update_later_btn),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("update-notes-install-btn")
+                                            .px(px(16.0))
+                                            .py(px(7.5))
+                                            .rounded(px(6.0))
+                                            .bg(theme.add_feed_bg)
+                                            .border_1()
+                                            .border_color(theme.add_feed_border)
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.add_feed_text)
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(7.0))
+                                            .cursor_pointer()
                                             .hover(|h| {
                                                 h.bg(theme.add_feed_hover_bg)
                                                     .text_color(theme.add_feed_hover_text)
@@ -838,17 +829,67 @@ impl ValsRssApp {
                                                     cx,
                                                 );
                                             }))
-                                    })
-                                    .when(busy, |el| el.opacity(0.55))
-                                    .child(
-                                        svg()
-                                            .path("icons/download.svg")
-                                            .size(px(13.0))
-                                            .text_color(theme.add_feed_text),
+                                            .child(
+                                                svg()
+                                                    .path("icons/download.svg")
+                                                    .size(px(13.0))
+                                                    .text_color(theme.add_feed_text),
+                                            )
+                                            .child(install_label),
                                     )
-                                    .child(install_label),
-                            ),
+                                    .into_any_element()
+                            }),
                     ),
             )
     }
+}
+
+fn render_markdown_note_line(line: &str, theme: &'static Theme) -> AnyElement {
+    if let Some(heading) = line
+        .strip_prefix("### ")
+        .or_else(|| line.strip_prefix("## "))
+        .or_else(|| line.strip_prefix("# "))
+    {
+        return div()
+            .pt(px(3.0))
+            .text_size(px(12.2))
+            .font_weight(FontWeight::BOLD)
+            .text_color(theme.text_main)
+            .child(strip_inline_markdown(heading.trim()))
+            .into_any_element();
+    }
+
+    if let Some(bullet) = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .or_else(|| line.strip_prefix("• "))
+    {
+        return div()
+            .flex()
+            .items_start()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .mt(px(6.0))
+                    .size(px(4.5))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(theme.accent),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_muted)
+                    .child(strip_inline_markdown(bullet.trim())),
+            )
+            .into_any_element();
+    }
+
+    div()
+        .text_size(px(12.0))
+        .text_color(theme.text_muted)
+        .child(strip_inline_markdown(line))
+        .into_any_element()
 }
