@@ -6,7 +6,7 @@
       nav_themes: "Themes",
       nav_why: "Why vRSS?",
       nav_download: "Download",
-      badge_vibecoded: "100% Vibecoded",
+      badge_vibecoded: "Vibecoded",
       badge_stack: "Calm & Fast Reading App",
       badge_platform: "Windows 10/11 • Free & Ad-Free",
       hero_title:
@@ -78,11 +78,11 @@
       mini_reader_body:
         "Clean typography, gentle contrast, and zero distractions while catching up on your favorite reads.",
       why_eyebrow: "WHY VAL'S RSS READER?",
-      why_title: "Made for Everyday Reading. 100% Vibecoded.",
+      why_title: "Made for Everyday Reading. Vibecoded.",
       why_desc:
-        "Created from scratch as a 100% AI-assisted vibecoding project so keeping up with news, blogs, and videos feels calm, fast, and completely yours.",
-      why_1_t: "100% Vibecoded",
-      why_1_d: "Built end-to-end with AI assistance",
+        "Created from scratch as an AI-assisted vibecoding project so keeping up with news, blogs, and videos feels calm, fast, and completely yours.",
+      why_1_t: "Vibecoded",
+      why_1_d: "Built with AI assistance",
       why_2_t: "Instant & Light",
       why_2_d: "Opens right away and stays gentle on your PC",
       why_3_t: "100% Private",
@@ -105,7 +105,7 @@
       nav_themes: "Designs",
       nav_why: "Warum vRSS?",
       nav_download: "Download",
-      badge_vibecoded: "100% Vibecoded",
+      badge_vibecoded: "Vibecoded",
       badge_stack: "Schnell & angenehm zu lesen",
       badge_platform: "Windows 10/11 • Kostenlos & werbefrei",
       hero_title:
@@ -177,11 +177,11 @@
       mini_reader_body:
         "Klare Typografie, angenehmer Kontrast und null Ablenkung beim täglichen Lesen deiner Lieblingsseiten.",
       why_eyebrow: "WARUM VAL'S RSS READER?",
-      why_title: "Für den Alltag gemacht. 100% Vibecoded.",
+      why_title: "Für den Alltag gemacht. Vibecoded.",
       why_desc:
-        "Von Grund auf als 100% KI-gestütztes Vibecoding-Projekt gebaut, damit tägliches Lesen von News, Blogs und Videos ruhig, schnell und komplett privat bleibt.",
-      why_1_t: "100% Vibecoded",
-      why_1_d: "Komplett mit KI-Unterstützung entwickelt",
+        "Von Grund auf als KI-gestütztes Vibecoding-Projekt gebaut, damit tägliches Lesen von News, Blogs und Videos ruhig, schnell und komplett privat bleibt.",
+      why_1_t: "Vibecoded",
+      why_1_d: "Mit KI-Unterstützung entwickelt",
       why_2_t: "Sofort startklar",
       why_2_d: "Öffnet blitzschnell und bleibt sparsam am PC",
       why_3_t: "100% Privat",

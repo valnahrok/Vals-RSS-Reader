@@ -6,7 +6,7 @@
 
 **A fast, lightweight, native GPU-accelerated RSS, Atom & YouTube feed reader for Windows — built with Rust, GPUI, and SQLite.**
 
-[![100% Vibe-Coded](https://img.shields.io/badge/100%25-Vibe--Coded-d99b4e?style=flat-square)](https://github.com/valnahrok/Vals-RSS-Reader)
+[![Vibecoded](https://img.shields.io/badge/Vibecoded-d99b4e?style=flat-square)](https://github.com/valnahrok/Vals-RSS-Reader)
 [![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![UI](https://img.shields.io/badge/UI-GPUI%200.3-38bdf8?style=flat-square)](https://www.gpui.rs/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078d4?style=flat-square)](https://github.com/valnahrok/Vals-RSS-Reader)
@@ -24,11 +24,11 @@
 
 **Val's RSS Reader** (`vRSS`) is a distraction-free desktop RSS & Atom reader designed for speed, low resource usage, and a clean modern reading experience — **no Electron, no embedded browser bloat, no cloud account required**. All your feeds, folders, articles, and cached images stay 100% local on your machine.
 
-### 🤖 100% Vibe-Coded
+### 🤖 Vibecoded
 
-> This entire application — from the GPU-accelerated GPUI interface, custom titlebar, scrollbars, and four handcrafted themes to the async Tokio feed fetcher, WebP image cache, SQLite database layer, Windows Toast notifications, and native installer — is **100% vibe-coded**.
+> This entire application — from the GPU-accelerated GPUI interface, custom titlebar, scrollbars, and four handcrafted themes to the async Tokio feed fetcher, WebP image cache, SQLite database layer, Windows Toast notifications, and native installer — is **vibecoded**.
 >
-> It was created purely through iterative, conversational AI-assisted development, refining every detail of performance, ergonomics, and visual polish step by step.
+> It was created through iterative, conversational AI-assisted development, refining every detail of performance, ergonomics, and visual polish step by step.
 
 ---
 
